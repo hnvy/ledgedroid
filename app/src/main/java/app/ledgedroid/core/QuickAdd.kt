@@ -28,7 +28,13 @@ data class QuickHints(
 )
 
 /** What a prompt asks, what Enter on an empty answer gives ([default]), and a hint about what else works. */
-data class QuickPrompt(val label: String, val default: String?, val hint: String)
+data class QuickPrompt(
+    val label: String,
+    val default: String?,
+    val hint: String,
+    /** Leave the default as a hint even when defaults are filled in as text (Intelligent mode's followed amounts). */
+    val hintOnly: Boolean = false,
+)
 
 /**
  * Where quick add is: the transaction so far, the prompt, the [template] chosen (its values are the
@@ -116,6 +122,8 @@ class QuickAdd(
     private val fuzzy: Boolean = true,
     /** Intelligent: look for a duplicate in the journal before adding, which reads every transaction. */
     private val checkDuplicates: Boolean = true,
+    /** Intelligent: the followed transaction's amounts stay hints, not filled in as text (Enter still takes one). */
+    private val followedAmountsAsHints: Boolean = false,
 ) {
     private val smart get() = intelligent && journal != null
     private val defaultCommodity get() = suggestions?.defaultCommodity.orEmpty()
@@ -188,12 +196,16 @@ class QuickAdd(
                 } + "; account ; comment adds a comment",
             )
         }
-        is QuickStep.Amount -> QuickPrompt(
-            "Amount ${step.index + 1}",
-            defaultAmount(s, step.index),
-            (if (step.index == 0) "eg 4.50, \$4.50 or 4.50 EUR" else "Enter for the amount that balances") +
-                "; then @ price, = balance, ; comment if wanted",
-        )
+        is QuickStep.Amount -> {
+            val (default, followed) = defaultAmountFrom(s, step.index)
+            QuickPrompt(
+                "Amount ${step.index + 1}",
+                default,
+                (if (step.index == 0) "eg 4.50, \$4.50 or 4.50 EUR" else "Enter for the amount that balances") +
+                    "; then @ price, = balance, ; comment if wanted",
+                hintOnly = followed && followedAmountsAsHints,
+            )
+        }
         QuickStep.Confirm -> QuickPrompt("Add this?", "yes", "Enter adds it")
     }
 
@@ -427,24 +439,34 @@ class QuickAdd(
     private fun templatePosting(s: QuickAddState, i: Int): DraftPosting? = s.template?.draft?.postings?.getOrNull(i)
 
     /** The template's amount for posting [i], or else (from the second on) what balances the ones before. */
-    private fun defaultAmount(s: QuickAddState, i: Int): String? {
+    /** The default for amount [i], and whether it's the followed transaction's (Intelligent mode). */
+    private fun defaultAmountFrom(s: QuickAddState, i: Int): Pair<String?, Boolean> {
+        followedAmount(s, i)?.let { return it to true }
+        return otherDefaultAmount(s, i) to false
+    }
+
+    /** The followed transaction's amount for amount [i], if that's what the default is. */
+    private fun followedAmount(s: QuickAddState, i: Int): String? {
+        // A shared amount or a template's comes first.
+        if (i == 0 && s.hints.amount != null) return null
+        if (templatePosting(s, i)?.amount?.isNotBlank() == true) return null
+        val ref = s.reference ?: return null
+        if (!smart) return null
+        val entered = s.draft.postings.take(i)
+        val account = s.draft.postings.getOrNull(i)?.account ?: return null
+        if (!(Intelligent.balanced(entered) || Intelligent.follows(ref, entered))) return null
+        return Intelligent.amountFor(ref, account)?.let { (q, c) ->
+            // With its price, if it had one.
+            val price = Intelligent.costFor(ref, account)?.let { " " + Entry.costText(it, styles, padDecimals) }.orEmpty()
+            show(number(q, c), c) + price
+        }
+    }
+
+    private fun otherDefaultAmount(s: QuickAddState, i: Int): String? {
         // A shared amount wins over a template's: it's what was actually spent.
         if (i == 0) s.hints.amount?.let { return it }
         templatePosting(s, i)?.takeIf { it.amount.isNotBlank() }?.let { return show(it.amount, it.commodity) }
-        // Intelligent: the similar transaction's amount for this account, while the new one still follows it
-        // (or already balances), as iadd; otherwise the amount that balances.
-        val ref = s.reference
-        if (smart && ref != null) {
-            val entered = s.draft.postings.take(i)
-            val account = s.draft.postings.getOrNull(i)?.account
-            if (account != null && (Intelligent.balanced(entered) || Intelligent.follows(ref, entered))) {
-                Intelligent.amountFor(ref, account)?.let { (q, c) ->
-                    // With its price, if it had one.
-                    val price = Intelligent.costFor(ref, account)?.let { " " + Entry.costText(it, styles, padDecimals) }.orEmpty()
-                    return show(number(q, c), c) + price
-                }
-            }
-        }
+        // (Intelligent mode's followed amount comes before this: see followedAmount.) Otherwise what balances.
         if (i == 0) return null
         val sums = LinkedHashMap<String, BigDecimal>()
         for (p in s.draft.postings.take(i)) {

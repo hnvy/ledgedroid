@@ -122,6 +122,7 @@ fun LedgerApp(vm: LedgerViewModel) {
     val intelligent by vm.intelligent.collectAsStateWithLifecycle()
     val intelligentFuzzy by vm.intelligentFuzzy.collectAsStateWithLifecycle()
     val intelligentDuplicates by vm.intelligentDuplicates.collectAsStateWithLifecycle()
+    val followedAmountsAsHints by vm.followedAmountsAsHints.collectAsStateWithLifecycle()
     val headerCollapsed by vm.headerCollapsed.collectAsStateWithLifecycle()
     val lightweight by vm.lightweight.collectAsStateWithLifecycle()
     val lightOff by vm.lightOff.collectAsStateWithLifecycle()
@@ -422,6 +423,8 @@ fun LedgerApp(vm: LedgerViewModel) {
                     onIntelligentFuzzy = vm::setIntelligentFuzzy,
                     intelligentDuplicates = intelligentDuplicates,
                     onIntelligentDuplicates = vm::setIntelligentDuplicates,
+                    followedAmountsAsHints = followedAmountsAsHints,
+                    onFollowedAmountsAsHints = vm::setFollowedAmountsAsHints,
                     onSharePatterns = { vm.push(Screen.SharePatterns) },
                     sharePatternCount = sharePatterns.size,
                     alertSettings = alertSettings,
@@ -529,6 +532,7 @@ fun LedgerApp(vm: LedgerViewModel) {
                         // Lightweight mode turns Intelligent mode's costly parts off.
                         fuzzy = intelligentFuzzy && !lightIntelligent,
                         checkDuplicates = intelligentDuplicates && !lightIntelligent,
+                        followedAmountsAsHints = followedAmountsAsHints,
                         padDecimals = amountLayout.padDecimals,
                         enterTakesOnly = quickAddEnterTakesOnly,
                         onSave = vm::saveQuick,

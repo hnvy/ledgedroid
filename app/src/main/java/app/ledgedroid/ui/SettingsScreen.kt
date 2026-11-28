@@ -86,6 +86,9 @@ fun SettingsScreen(
     onIntelligentFuzzy: (Boolean) -> Unit = {},
     intelligentDuplicates: Boolean = true,
     onIntelligentDuplicates: (Boolean) -> Unit = {},
+    /** Quick add: the followed transaction's amounts as hints rather than text. */
+    followedAmountsAsHints: Boolean = false,
+    onFollowedAmountsAsHints: (Boolean) -> Unit = {},
     /** Quick add puts its defaults in the box as text, not as a hint. */
     quickAddFill: Boolean = false,
     onQuickAddFill: (Boolean) -> Unit = {},
@@ -185,6 +188,16 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = LocalLedgerColors.current.mutedInk,
                         modifier = Modifier.padding(horizontal = 24.dp),
+                    )
+                    ToggleRow(
+                        "Followed amounts as hints",
+                        if (followedAmountsAsHints) "In quick add, the amount from the transaction being followed is a grey hint, " +
+                                "even when defaults are filled in: Enter takes it, or type the real one." +
+                                if (!quickAddFill) " (Defaults are hints anyway while Fill in quick add's defaults is off.)" else ""
+                        else "In quick add, the amount from the transaction being followed is filled in like the other defaults " +
+                                "(when Fill in quick add's defaults is on).",
+                        followedAmountsAsHints,
+                        onFollowedAmountsAsHints,
                     )
                     ToggleRow(
                         "Check for duplicates",

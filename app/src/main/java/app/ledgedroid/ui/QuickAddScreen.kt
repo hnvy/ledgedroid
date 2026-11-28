@@ -113,6 +113,8 @@ fun QuickAddScreen(
     /** Its costly parts, which can be turned off for slower phones. */
     fuzzy: Boolean = true,
     checkDuplicates: Boolean = true,
+    /** Intelligent: the followed transaction's amounts stay hints, not filled in as text. */
+    followedAmountsAsHints: Boolean = false,
     /** The ".00" setting: whole amounts written with the commodity's usual decimals. */
     padDecimals: Boolean = true,
     /** Enter takes the only suggestion left, at the payee and account prompts. */
@@ -123,15 +125,20 @@ fun QuickAddScreen(
     onClose: () -> Unit,
 ) {
     val lc = LocalLedgerColors.current
-    val engine: QuickAdd = remember(styles, suggestions, templates, declaredPayeesOnly, intelligent, journal, padDecimals, fuzzy, checkDuplicates) {
-        QuickAdd(styles, suggestions, templates, LocalDate.now(), declaredPayeesOnly, journal, intelligent, padDecimals, fuzzy, checkDuplicates)
+    val engine: QuickAdd = remember(styles, suggestions, templates, declaredPayeesOnly, intelligent, journal, padDecimals, fuzzy, checkDuplicates, followedAmountsAsHints) {
+        QuickAdd(styles, suggestions, templates, LocalDate.now(), declaredPayeesOnly, journal, intelligent, padDecimals, fuzzy, checkDuplicates,
+            followedAmountsAsHints)
     }
     var state: QuickAddState by remember {
         mutableStateOf(startTemplate?.let { engine.startWith(it, startDate, startHints) } ?: engine.start(startDate, startHints))
     }
     /** The text a prompt starts with: its default when filling them in, except the date (always a hint) and the last look. */
-    fun startText(s: QuickAddState): String =
-        if (fillDefaults && s.step != QuickStep.Confirm && s.step != QuickStep.Date) engine.prompt(s).default.orEmpty() else ""
+    fun startText(s: QuickAddState): String {
+        if (!fillDefaults || s.step == QuickStep.Confirm || s.step == QuickStep.Date) return ""
+        // A default that stays a hint (Intelligent mode's followed amounts, if so set): Enter still takes it.
+        val p = engine.prompt(s)
+        return if (p.hintOnly) "" else p.default.orEmpty()
+    }
     var field: TextFieldValue by remember { startText(state).let { mutableStateOf(TextFieldValue(it, TextRange(it.length))) } }
     // What was typed before Tab, and which suggestion Tab is on (-1: none, the typed text).
     var stem: String by remember { mutableStateOf(startText(state)) }

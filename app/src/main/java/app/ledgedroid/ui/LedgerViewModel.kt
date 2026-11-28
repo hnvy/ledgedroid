@@ -1220,6 +1220,15 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean(KEY_INTELLIGENT_FUZZY, on).apply()
     }
 
+    /** Intelligent: the followed transaction's amounts stay hints in quick add, not filled in as text. Remembered. */
+    private val _followedAmountsAsHints = MutableStateFlow(prefs.getBoolean(KEY_FOLLOWED_HINTS, false))
+    val followedAmountsAsHints: StateFlow<Boolean> = _followedAmountsAsHints.asStateFlow()
+
+    fun setFollowedAmountsAsHints(on: Boolean) {
+        _followedAmountsAsHints.value = on
+        prefs.edit().putBoolean(KEY_FOLLOWED_HINTS, on).apply()
+    }
+
     fun setIntelligentDuplicates(on: Boolean) {
         _intelligentDuplicates.value = on
         prefs.edit().putBoolean(KEY_INTELLIGENT_DUPLICATES, on).apply()
@@ -2139,6 +2148,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         val TX_PAGE_SIZES = listOf(25, 50, 100, 250, 500)
         private const val KEY_INTELLIGENT_FUZZY = "intelligentFuzzy"
         private const val KEY_INTELLIGENT_DUPLICATES = "intelligentDuplicates"
+        private const val KEY_FOLLOWED_HINTS = "followedAmountsAsHints"
         private const val KEY_HEADER_COLLAPSED = "headerCollapsed"
         private const val KEY_PAD_DECIMALS = "padDecimals"
         private const val KEY_QUICK_ADD_DEFAULT = "quickAddDefault"
