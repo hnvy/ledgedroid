@@ -65,8 +65,8 @@ fun AboutScreen(onBack: () -> Unit) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // The launcher icon's coin on its background.
-                Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF222034)), contentAlignment = Alignment.Center) {
-                    Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(56.dp))
+                Box(Modifier.size(80.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF222034)), contentAlignment = Alignment.Center) {
+                    Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(80.dp))
                 }
                 Spacer(Modifier.width(16.dp))
                 Column {
