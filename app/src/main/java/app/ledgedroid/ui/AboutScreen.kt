@@ -94,15 +94,15 @@ fun AboutScreen(onBack: () -> Unit) {
                     }
                 }
                 // The build's details, when the release workflow made it.
-                val built = listOfNotNull(
-                    c.values["built"]?.let { "Built $it" },
-                    c.values["commit"]?.let { "from $it" },
-                    c.values["versionCode"]?.let { "version code $it" },
-                )
-                if (c.values.containsKey("commit") || c.values.containsKey("built")) {
-                    HorizontalDivider(color = lc.hairline, modifier = Modifier.padding(top = 8.dp))
-                    Text(built.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = lc.mutedInk)
-                }
+                // val built = listOfNotNull(
+                //     c.values["built"]?.let { "Built $it" },
+                //     c.values["commit"]?.let { "from $it" },
+                //     c.values["versionCode"]?.let { "version code $it" },
+                // )
+                // if (c.values.containsKey("commit") || c.values.containsKey("built")) {
+                //     HorizontalDivider(color = lc.hairline, modifier = Modifier.padding(top = 8.dp))
+                //     Text(built.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = lc.mutedInk)
+                // }
             }
         }
     }
