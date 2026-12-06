@@ -17,8 +17,8 @@ android {
         applicationId = "app.ledgedroid"
         minSdk = 26
         targetSdk = 35
-        versionCode = System.getenv("LEDGEDROID_VERSION_CODE")?.toIntOrNull() ?: 10906
-        versionName = System.getenv("LEDGEDROID_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.9.6"
+        versionCode = System.getenv("LEDGEDROID_VERSION_CODE")?.toIntOrNull() ?: 10907
+        versionName = System.getenv("LEDGEDROID_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.9.7"
     }
 
     signingConfigs {
