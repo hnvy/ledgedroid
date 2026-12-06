@@ -446,9 +446,14 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         _undoUi.value = UndoUi(history.nextUndo?.description, history.nextRedo?.description, history.undoCount, history.redoCount)
     }
 
-    /** Tree rows the person has collapsed, keyed by report section and account name. */
-    private val _collapsed = MutableStateFlow<Set<String>>(emptySet())
+    /** Tree rows the person has collapsed, keyed by report section and account name. Remembered between launches. */
+    private val _collapsed = MutableStateFlow<Set<String>>(prefs.getStringSet(KEY_COLLAPSED, null).orEmpty().toSet())
     val collapsed: StateFlow<Set<String>> = _collapsed.asStateFlow()
+
+    private fun setCollapsed(keys: Set<String>) {
+        _collapsed.value = keys
+        prefs.edit().putStringSet(KEY_COLLAPSED, keys).apply()
+    }
 
     private var source: Source = readSource()
 
@@ -747,11 +752,21 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
             .apply()
     }
 
-    fun toggleCollapsed(key: String) = _collapsed.update { if (key in it) it - key else it + key }
+    fun toggleCollapsed(key: String) {
+        val now: Set<String> = _collapsed.value
+        setCollapsed(if (key in now) now - key else now + key)
+    }
 
     /** Collapse every account in [keys] (all those with subaccounts in the report), or expand them all again. */
-    fun collapseAll(keys: Set<String>) = _collapsed.update { it + keys }
-    fun expandAll(keys: Set<String>) = _collapsed.update { it - keys }
+    fun collapseAll(keys: Set<String>) {
+        val now: Set<String> = _collapsed.value
+        setCollapsed(now + keys)
+    }
+
+    fun expandAll(keys: Set<String>) {
+        val now: Set<String> = _collapsed.value
+        setCollapsed(now - keys)
+    }
 
     fun openRegister(target: RegisterTarget) = push(Screen.Register(target))
 
@@ -2139,6 +2154,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_LIGHTWEIGHT = "lightweightMode"
         private const val KEY_LIGHT_OFF = "lightweightPartsOff"
         private const val KEY_LANDING = "landingScreen"
+        private const val KEY_COLLAPSED = "collapsedRows"
         private const val KEY_LOOKUPS_ON = "lookupTablesOn"
         private const val UNDO_STEPS = 20
         private const val LIGHT_UNDO_STEPS = 5

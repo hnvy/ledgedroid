@@ -65,8 +65,8 @@ fun AboutScreen(onBack: () -> Unit) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // The launcher icon's coin on its background.
-                Box(Modifier.size(80.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF222034)), contentAlignment = Alignment.Center) {
-                    Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(80.dp))
+                Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF222034)), contentAlignment = Alignment.Center) {
+                    Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(56.dp))
                 }
                 Spacer(Modifier.width(16.dp))
                 Column {
@@ -94,15 +94,15 @@ fun AboutScreen(onBack: () -> Unit) {
                     }
                 }
                 // The build's details, when the release workflow made it.
-                // val built = listOfNotNull(
-                //     c.values["built"]?.let { "Built $it" },
-                //     c.values["commit"]?.let { "from $it" },
-                //     c.values["versionCode"]?.let { "version code $it" },
-                // )
-                // if (c.values.containsKey("commit") || c.values.containsKey("built")) {
-                //     HorizontalDivider(color = lc.hairline, modifier = Modifier.padding(top = 8.dp))
-                //     Text(built.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = lc.mutedInk)
-                // }
+                val built = listOfNotNull(
+                    c.values["built"]?.let { "Built $it" },
+                    c.values["commit"]?.let { "from $it" },
+                    c.values["versionCode"]?.let { "version code $it" },
+                )
+                if (c.values.containsKey("commit") || c.values.containsKey("built")) {
+                    HorizontalDivider(color = lc.hairline, modifier = Modifier.padding(top = 8.dp))
+                    Text(built.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = lc.mutedInk)
+                }
             }
         }
     }

@@ -787,11 +787,12 @@ object Entry {
             if (i == blank) DraftPosting(p.account, comment = comment)
             else DraftPosting(
                 p.account,
-                amountInput(p.amount.quantity, styles.styleFor(p.amount.commodity)),
+                // As written in the journal ($4 stays 4), so saving follows the ".00" setting rather than padding here.
+                writtenInput(p.amount.quantity, styles.styleFor(p.amount.commodity)),
                 p.amount.commodity,
                 comment,
-                cost = p.amount.cost?.let { costText(it, styles) }.orEmpty(),
-                assertion = p.assertion?.let { assertionText(it, styles) }.orEmpty(),
+                cost = p.amount.cost?.let { costText(it, styles, pad = false) }.orEmpty(),
+                assertion = p.assertion?.let { assertionText(it, styles, pad = false) }.orEmpty(),
             )
         }
         return TransactionDraft(
@@ -849,6 +850,13 @@ object Entry {
         (if (cost.isTotal) "@@ " else "@ ") + formatExact(cost.commodity, cost.quantity, styles, pad)
 
     /** A quantity as it would be typed in the form, eg "4.50" or "4,50". */
+    /**
+     * A quantity as it was written, for the form when changing a transaction: $4 is "4", $4.50 is "4.50" (in the
+     * commodity's decimal mark), not padded to its usual decimals, so saving can follow the ".00" setting.
+     */
+    fun writtenInput(quantity: BigDecimal, style: AmountStyle): String =
+        amountInput(quantity, style.copy(precision = quantity.scale().coerceAtLeast(0)))
+
     fun amountInput(quantity: BigDecimal, style: AmountStyle): String {
         val scale = maxOf(style.precision, quantity.stripTrailingZeros().scale().coerceAtLeast(0))
         val plain = quantity.setScale(scale, java.math.RoundingMode.HALF_EVEN).toPlainString()
