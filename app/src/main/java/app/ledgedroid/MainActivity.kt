@@ -1,5 +1,11 @@
 package app.ledgedroid
 
+import app.ledgedroid.ui.LedgerNavigationBar
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Column
 import app.ledgedroid.ui.AboutScreen
 import app.ledgedroid.ui.Message
 import app.ledgedroid.ui.AllTransactionsScreen
@@ -125,6 +131,7 @@ fun LedgerApp(vm: LedgerViewModel) {
     val followedAmountsAsHints by vm.followedAmountsAsHints.collectAsStateWithLifecycle()
     val headerCollapsed by vm.headerCollapsed.collectAsStateWithLifecycle()
     val lightweight by vm.lightweight.collectAsStateWithLifecycle()
+    val bottomBarOn by vm.bottomBar.collectAsStateWithLifecycle()
     val lightOff by vm.lightOff.collectAsStateWithLifecycle()
     // Lightweight mode's parts in effect: the mode on, and that part not turned off.
     val lightIntelligent = lightweight && LedgerViewModel.LightPart.INTELLIGENT !in lightOff
@@ -197,7 +204,15 @@ fun LedgerApp(vm: LedgerViewModel) {
     // The period shown in the report, used by the payee screens.
     val span = report?.span ?: options.span(LocalDate.now())
 
-    Box(Modifier.fillMaxSize()) {
+    // The bottom navigation bar, on a tab's own screen: the screens above it, and it takes the phone's navigation
+    // area at the bottom (so the screens leave no room for it there).
+    // Not before there's a journal: the welcome screen has Open journal file, and the tabs would be empty.
+    val tab: LedgerViewModel.Tab? = if (bottomBarOn && journal != null) LedgerViewModel.tabOf(screens) else null
+    Column(Modifier.fillMaxSize()) {
+    Box(
+        Modifier.weight(1f).fillMaxWidth()
+            .then(if (tab != null) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)
+    ) {
         // Keeps the balance screen's scroll position while other screens are open.
         val stateHolder = rememberSaveableStateHolder()
         when (val screen = screens.lastOrNull()) {
@@ -221,6 +236,7 @@ fun LedgerApp(vm: LedgerViewModel) {
                     onRename = { renaming = it },
                     undoUi = undoUi,
                     stale = stale,
+                    bottomBar = tab != null,
                     onUndo = vm::undo,
                     onRedo = vm::redo,
                     headerCollapsed = headerCollapsed,
@@ -282,6 +298,7 @@ fun LedgerApp(vm: LedgerViewModel) {
                     onScroll = vm::saveAllTxScroll,
                     onOpenTransaction = { vm.push(Screen.TransactionDetail(it)) },
                     onBack = vm::back,
+                    isTab = tab != null,
                 )
             }
 
@@ -354,6 +371,7 @@ fun LedgerApp(vm: LedgerViewModel) {
                     onOpenPayee = { vm.push(Screen.Payee(it)) },
                     place = payeesPlace,
                     onPlace = vm::setPayeesPlace,
+                    isTab = tab != null,
                 )
             }
 
@@ -416,6 +434,8 @@ fun LedgerApp(vm: LedgerViewModel) {
                     onLightPart = vm::setLightPart,
                     landing = landing,
                     onLanding = vm::setLanding,
+                    bottomBar = bottomBarOn,
+                    onBottomBar = vm::setBottomBar,
                     onAbout = { vm.push(Screen.About) },
                     intelligent = intelligent,
                     onIntelligent = vm::setIntelligent,
@@ -454,6 +474,7 @@ fun LedgerApp(vm: LedgerViewModel) {
                     onUpdate = vm::updateView,
                     onRename = vm::renameView,
                     onDelete = vm::deleteView,
+                    isTab = tab != null,
                 )
             }
 
@@ -570,5 +591,7 @@ fun LedgerApp(vm: LedgerViewModel) {
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
                 .padding(bottom = if (screens.lastOrNull().let { it is Screen.Add || it is Screen.QuickAdd }) 140.dp else 0.dp),
         )
+    }
+    if (tab != null) LedgerNavigationBar(tab, vm::openTab)
     }
 }

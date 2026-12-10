@@ -138,6 +138,8 @@ fun BalanceScreen(
     onRename: (String) -> Unit,
     /** Lightweight mode: changes made in the app aren't shown yet (↻ reads the journal). */
     stale: Boolean = false,
+    /** The bottom navigation bar is shown: Payees, Saved reports and All transactions are there, not in ⋮. */
+    bottomBar: Boolean = false,
     /** What Undo and Redo would do, for the menu. */
     undoUi: LedgerViewModel.UndoUi = LedgerViewModel.UndoUi(),
     onUndo: () -> Unit = {},
@@ -290,7 +292,7 @@ fun BalanceScreen(
                                 onClick = { menuOpen = false; onOpenFile() },
                             )
                             HorizontalDivider()
-                            DropdownMenuItem(
+                            if (!bottomBar) DropdownMenuItem(
                                 text = { Text("Payees") },
                                 onClick = { menuOpen = false; onOpen(Screen.Payees) },
                             )
@@ -298,11 +300,11 @@ fun BalanceScreen(
                                 text = { Text("Templates") },
                                 onClick = { menuOpen = false; onOpen(Screen.Templates) },
                             )
-                            DropdownMenuItem(
+                            if (!bottomBar) DropdownMenuItem(
                                 text = { Text("Saved reports") },
                                 onClick = { menuOpen = false; onOpen(Screen.SavedViews) },
                             )
-                            DropdownMenuItem(
+                            if (!bottomBar) DropdownMenuItem(
                                 text = { Text("All transactions") },
                                 onClick = { menuOpen = false; onOpen(Screen.AllTransactions) },
                             )

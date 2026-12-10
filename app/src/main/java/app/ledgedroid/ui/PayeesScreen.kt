@@ -106,6 +106,8 @@ fun PayeesScreen(
     /** Where the screen was (see [PayeesPlace]), and how to keep it up to date. */
     place: PayeesPlace = PayeesPlace(),
     onPlace: (PayeesPlace) -> Unit = {},
+    /** Shown as a tab of the bottom navigation bar: no back arrow (Back goes to Accounts). */
+    isTab: Boolean = false,
 ) {
     val filter = place.filter
     val sort = place.sort
@@ -150,7 +152,7 @@ fun PayeesScreen(
         }
     }
 
-    Scaffold(topBar = { LedgerTopBar("Payees", onBack, subtitle = describeSpan(span)) }) { padding ->
+    Scaffold(topBar = { LedgerTopBar("Payees", onBack.takeUnless { isTab }, subtitle = describeSpan(span)) }) { padding ->
         val all = result?.payees
         if (journal == null || all == null) {
             Box(

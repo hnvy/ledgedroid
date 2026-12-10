@@ -133,12 +133,14 @@ fun SavedViewsScreen(
     onUpdate: (String) -> Unit,
     onRename: (String, String) -> Unit,
     onDelete: (String) -> Unit,
+    /** Shown as a tab of the bottom navigation bar: no back arrow (Back goes to Accounts). */
+    isTab: Boolean = false,
 ) {
     var naming by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<SavedView?>(null) }
     var deleting by remember { mutableStateOf<SavedView?>(null) }
     Scaffold(
-        topBar = { LedgerTopBar("Saved reports", onBack, subtitle = "Reports and searches you use often") },
+        topBar = { LedgerTopBar("Saved reports", onBack.takeUnless { isTab }, subtitle = "Reports and searches you use often") },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { naming = true },

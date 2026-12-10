@@ -2113,6 +2113,41 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
         name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default
 
+    // ------------------------------------------------------------------ bottom navigation bar
+
+    /** The bottom navigation bar's tabs: the places people go most, each the root of the screens. */
+    enum class Tab(val label: String) {
+        ACCOUNTS("Accounts"),
+        TRANSACTIONS("Transactions"),
+        PAYEES("Payees"),
+        REPORTS("Reports"),
+    }
+
+    /**
+     * Whether the bottom navigation bar is shown (Settings › Reports & display). Unless set, on for screens at
+     * least 640dp tall and off for smaller ones, where it would take too much room. Remembered once set.
+     */
+    private val _bottomBar = MutableStateFlow(
+        if (prefs.contains(KEY_BOTTOM_BAR)) prefs.getBoolean(KEY_BOTTOM_BAR, true)
+        else app.resources.configuration.screenHeightDp >= 640
+    )
+    val bottomBar: StateFlow<Boolean> = _bottomBar.asStateFlow()
+
+    fun setBottomBar(on: Boolean) {
+        _bottomBar.value = on
+        prefs.edit().putBoolean(KEY_BOTTOM_BAR, on).apply()
+    }
+
+    /** Go to [tab]: its screen becomes the root, so Back from it goes to Accounts. */
+    fun openTab(tab: Tab) {
+        _screens.value = when (tab) {
+            Tab.ACCOUNTS -> emptyList()
+            Tab.TRANSACTIONS -> listOf(Screen.AllTransactions)
+            Tab.PAYEES -> listOf(Screen.Payees)
+            Tab.REPORTS -> listOf(Screen.SavedViews)
+        }
+    }
+
     // ------------------------------------------------------------------ landing screen
 
     /** What the app opens on (Settings › Open on). */
@@ -2154,6 +2189,19 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_LIGHTWEIGHT = "lightweightMode"
         private const val KEY_LIGHT_OFF = "lightweightPartsOff"
         private const val KEY_LANDING = "landingScreen"
+        private const val KEY_BOTTOM_BAR = "bottomNavigationBar"
+
+        /** The tab [screens] show, when they're just a tab's own screen; null when something's open on top. */
+        fun tabOf(screens: List<Screen>): Tab? = when {
+            screens.isEmpty() -> Tab.ACCOUNTS
+            screens.size > 1 -> null
+            else -> when (screens.single()) {
+                Screen.AllTransactions -> Tab.TRANSACTIONS
+                Screen.Payees -> Tab.PAYEES
+                Screen.SavedViews -> Tab.REPORTS
+                else -> null
+            }
+        }
         private const val KEY_COLLAPSED = "collapsedRows"
         private const val KEY_LOOKUPS_ON = "lookupTablesOn"
         private const val UNDO_STEPS = 20

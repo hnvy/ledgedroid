@@ -52,6 +52,8 @@ fun AllTransactionsScreen(
     onScroll: (Int) -> Unit,
     onOpenTransaction: (Int) -> Unit,
     onBack: () -> Unit,
+    /** Shown as a tab of the bottom navigation bar: no back arrow (Back goes to Accounts). */
+    isTab: Boolean = false,
 ) {
     val lc = LocalLedgerColors.current
     // Where the list was, after opening a transaction and coming back. The first item is the controls.
@@ -62,7 +64,7 @@ fun AllTransactionsScreen(
         if (journal != null && ui.journal != null && journal !== ui.journal) onRefresh(ui.items.size)
     }
 
-    Scaffold(topBar = { LedgerTopBar("All transactions", onBack, subtitle = if (ui.total > 0) "${ui.total} in the journal" else null) }) { padding ->
+    Scaffold(topBar = { LedgerTopBar("All transactions", onBack.takeUnless { isTab }, subtitle = if (ui.total > 0) "${ui.total} in the journal" else null) }) { padding ->
         val styles = (journal ?: ui.journal)?.styles
         Column(Modifier.padding(padding).fillMaxSize()) {
             if (ui.loading) LinearProgressIndicator(Modifier.fillMaxWidth())

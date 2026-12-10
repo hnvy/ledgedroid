@@ -100,7 +100,8 @@ internal fun shortDate(d: LocalDate, today: LocalDate = LocalDate.now()): String
 @Composable
 fun LedgerTopBar(
     title: String,
-    onBack: () -> Unit,
+    /** Back; null for no back arrow (a screen that's a tab of the bottom navigation bar). */
+    onBack: (() -> Unit)?,
     subtitle: String? = null,
     backIcon: ImageVector = Icons.AutoMirrored.Filled.ArrowBack,
     backLabel: String = "Back",
@@ -108,7 +109,7 @@ fun LedgerTopBar(
 ) {
     TopAppBar(
         navigationIcon = {
-            IconButton(onClick = onBack) { Icon(backIcon, contentDescription = backLabel) }
+            if (onBack != null) IconButton(onClick = onBack) { Icon(backIcon, contentDescription = backLabel) }
         },
         title = {
             Column {

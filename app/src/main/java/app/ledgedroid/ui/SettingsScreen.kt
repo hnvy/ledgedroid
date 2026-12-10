@@ -82,6 +82,9 @@ fun SettingsScreen(
     onQuickAdd: (Boolean) -> Unit,
     quickAddDefault: Boolean,
     onQuickAddDefault: (Boolean) -> Unit,
+    /** The bottom navigation bar: Accounts · Transactions · Payees · Reports one tap away. */
+    bottomBar: Boolean = true,
+    onBottomBar: (Boolean) -> Unit = {},
     /** Open Settings › About. */
     onAbout: () -> Unit = {},
     /** What the app opens on. */
@@ -249,6 +252,15 @@ fun SettingsScreen(
                         landing.label,
                         LedgerViewModel.Landing.entries.map { it.label to it },
                         onLanding,
+                    )
+
+                    ToggleRow(
+                        "Bottom navigation bar",
+                        if (bottomBar) "Accounts, Transactions, Payees and Reports one tap away, at the bottom. Turn off on a small " +
+                                "screen to leave the room to the report (they're in the ⋮ menu then)."
+                        else "Off: Payees, Saved reports and All transactions are in the ⋮ menu, leaving the room to the report.",
+                        bottomBar,
+                        onBottomBar,
                     )
 
                     Heading("Appearance")
