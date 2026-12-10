@@ -1,5 +1,19 @@
 package app.ledgedroid.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import app.ledgedroid.AlertSettings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -112,303 +126,340 @@ fun SettingsScreen(
     val lc = LocalLedgerColors.current
     val s = ui.settings
     var editingColor by remember { mutableStateOf<String?>(null) }
-    Scaffold(topBar = { LedgerTopBar("Settings", onBack) }) { padding ->
+    // Which page: the categories (null), or one of them. Back goes up a level.
+    var pageName: String? by rememberSaveable { mutableStateOf<String?>(null) }
+    val page: SettingsPage? = pageName?.let { n -> SettingsPage.entries.firstOrNull { it.name == n } }
+    fun go(to: SettingsPage?) { pageName = to?.name }
+    val up: () -> Unit = { go(page?.parent) }
+    BackHandler(enabled = page != null, onBack = up)
+    Scaffold(topBar = { LedgerTopBar(page?.title ?: "Settings", if (page != null) up else onBack) }) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp),
         ) {
 
-            Heading("Account types")
-            AccountTypesSection(journal, onAccountType)
-
-            Heading("Opening")
-            ChoiceRow(
-                "Open on",
-                "The screen the app starts on. Back goes to Accounts; a widget, shortcut or shared text opens what it asks for.",
-                landing.label,
-                LedgerViewModel.Landing.entries.map { it.label to it },
-                onLanding,
-            )
-
-            Heading("Performance")
-            ToggleRow(
-                "Lightweight mode",
-                if (lightweight) "On: faster on older phones, leaving out the parts below that are ticked. Each can be turned off."
-                else "Leave out the work that slows older phones down, chiefly when adding and editing transactions. " +
-                        "Each part can be chosen once it's on.",
-                lightweight,
-                onLightweight,
-            )
-            // Each part on its own, while Lightweight mode is on.
-            if (lightweight) {
-                Column(Modifier.padding(start = 16.dp)) {
-                    LedgerViewModel.LightPart.entries.forEach { part ->
-                        ToggleRow(part.label, part.detail, part !in lightOff) { on -> onLightPart(part, on) }
-                    }
+            when (page) {
+                null -> {
+                    // The categories, each with what's set in it now.
+                    PageLink("Adding transactions",
+                        listOfNotNull("Quick add".takeIf { quickAdd || quickAddDefault }, "Intelligent mode".takeIf { intelligent })
+                            .joinToString(" · ").ifEmpty { "Quick add, Intelligent mode" },
+                        Icons.Default.Add) { go(SettingsPage.ADDING) }
+                    PageLink("Reports & display", "Opening screen, colours, account types", Icons.Default.Star) { go(SettingsPage.REPORTS) }
+                    PageLink("Sharing & automation",
+                        listOf(if (sharePatternCount == 0) "Share patterns" else "$sharePatternCount share pattern${if (sharePatternCount == 1) "" else "s"}",
+                            if (alertSettings.reminders) "reminders on" else "reminders").joinToString(" · "),
+                        Icons.Default.Share) { go(SettingsPage.SHARING) }
+                    PageLink("Files & backups",
+                        listOfNotNull(ui.folderName?.let { "Backups to $it" }, "included files".takeIf { includeFolder != null })
+                            .joinToString(" · ").ifEmpty { "Included files, backups" },
+                        Icons.Default.Lock) { go(SettingsPage.FILES) }
+                    PageLink("Performance", if (lightweight) "Lightweight mode on" else "Lightweight mode", Icons.Default.Build) { go(SettingsPage.PERFORMANCE) }
+                    PageLink("About Ledgedroid", "Version, links and credits", Icons.Default.Info, onClick = onAbout)
                 }
-            }
-
-            Heading("Adding transactions")
-            ToggleRow(
-                "Quick add button",
-                "A small button above + that adds a transaction one prompt at a time, like hledger add: " +
-                        "Tab cycles through suggestions, and templates can fill in the rest.",
-                quickAdd,
-                onQuickAdd,
-            )
-            ToggleRow(
-                "Quick add by default",
-                if (quickAdd) "+ opens quick add, and the small button the full form. So do the widget, the shortcut " +
-                        "and the quick settings tile, with templates already chosen."
-                else "+ opens quick add, as do the widget, the shortcut and the quick settings tile, with templates " +
-                        "already chosen. Full form in quick add switches to the form.",
-                quickAddDefault,
-                onQuickAddDefault,
-            )
-            ToggleRow(
-                "Intelligent mode",
-                "Adding works like hledger-iadd: your last transaction with the same description is followed, " +
-                        "its next account and its amounts suggested until it balances; suggestions match loosely (e:f:c " +
-                        "finds expenses:food:coffee), most used first; text ; comment adds a comment; and a duplicate is " +
-                        "pointed out before it's added. In the form, picking a payee fills in its last accounts.",
-                intelligent,
-                onIntelligent,
-            )
-            // The parts that take the most work, to turn off on a slower phone.
-            if (intelligent) {
-                Column(Modifier.padding(start = 16.dp)) {
+                SettingsPage.ADDING -> {
+                    Heading("Quick add")
                     ToggleRow(
-                        "Loose account matching",
-                        if (intelligentFuzzy) "e:f:c or efc finds expenses:food:coffee. Turn off if typing feels slow."
-                        else "Off: suggestions have every word typed somewhere (food cof), which is quicker.",
-                        intelligentFuzzy,
-                        onIntelligentFuzzy,
-                    )
-                    if (lightweight && LedgerViewModel.LightPart.INTELLIGENT !in lightOff) Text(
-                        "Lightweight mode (above) turns both of these off for now.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LocalLedgerColors.current.mutedInk,
-                        modifier = Modifier.padding(horizontal = 24.dp),
+                        "Quick add button",
+                        "A small button above + that adds a transaction one prompt at a time, like hledger add: " +
+                                "Tab cycles through suggestions, and templates can fill in the rest.",
+                        quickAdd,
+                        onQuickAdd,
                     )
                     ToggleRow(
-                        "Followed amounts as hints",
-                        if (followedAmountsAsHints) "In quick add, the amount from the transaction being followed is a grey hint, " +
-                                "even when defaults are filled in: Enter takes it, or type the real one." +
-                                if (!quickAddFill) " (Defaults are hints anyway while Fill in quick add's defaults is off.)" else ""
-                        else "In quick add, the amount from the transaction being followed is filled in like the other defaults " +
-                                "(when Fill in quick add's defaults is on).",
-                        followedAmountsAsHints,
-                        onFollowedAmountsAsHints,
+                        "Quick add by default",
+                        if (quickAdd) "+ opens quick add, and the small button the full form. So do the widget, the shortcut " +
+                                "and the quick settings tile, with templates already chosen."
+                        else "+ opens quick add, as do the widget, the shortcut and the quick settings tile, with templates " +
+                                "already chosen. Full form in quick add switches to the form.",
+                        quickAddDefault,
+                        onQuickAddDefault,
                     )
-                    ToggleRow(
-                        "Check for duplicates",
-                        if (intelligentDuplicates) "Before adding, look through the journal for the same transaction. Turn off if it's slow with a big journal."
-                        else "Off: a transaction just like one in the journal isn't pointed out.",
-                        intelligentDuplicates,
-                        onIntelligentDuplicates,
-                    )
-                }
-            }
-            ToggleRow(
-                "Enter takes the only suggestion",
-                if (quickAddEnterTakesOnly) "In quick add, when what you've typed leaves one payee, template or account, Enter uses it " +
-                        "(\"groc\" becomes expenses:food:groceries). A whole name you've typed is kept as it is."
-                else "In quick add, Enter uses what you've typed; Tab picks a suggestion.",
-                quickAddEnterTakesOnly,
-                onQuickAddEnterTakesOnly,
-            )
-            ToggleRow(
-                "Fill in quick add's defaults",
-                if (quickAddFill) "Each prompt starts with its default as text you can edit, like the form (eg a template's account)."
-                else "Each prompt shows its default as a grey hint; Enter takes it, typing replaces it.",
-                quickAddFill,
-                onQuickAddFill,
-            )
-            Row(
-                Modifier.fillMaxWidth().clickable(onClick = onSharePatterns).padding(horizontal = 24.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f).padding(end = 16.dp)) {
-                    Text("Share patterns", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "Share a bank message or a note to Ledgedroid to start quick add with it filled in. " +
-                                if (sharePatternCount == 0) "Add patterns of your own to read other wording."
-                                else "$sharePatternCount pattern${if (sharePatternCount == 1) "" else "s"} of your own.",
-                        style = MaterialTheme.typography.bodySmall, color = LocalLedgerColors.current.mutedInk,
-                    )
-                }
-                Text("Patterns…", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            }
-
-            Heading("Notifications")
-            NotificationsSection(alertSettings, notificationsAllowed, scheduledTemplates, onAlertSettings)
-
-            Heading("Included files")
-            IncludedFilesSection(includeFolder, journal?.includedFiles.orEmpty(),
-                journal?.warnings?.any { it.message.contains("include directive") } == true || journal?.includedFiles?.isNotEmpty() == true,
-                onChooseIncludeFolder, onForgetIncludeFolder)
-
-            Heading("Appearance")
-            ToggleRow(
-                "Colour branches",
-                "Each top-level account in its own colour, tinting its rows, with darker shades of it for the accounts below",
-                treeStyle.colors,
-            ) { v -> onTreeStyle(treeStyle.copy(colors = v)) }
-            if (treeStyle.colors) {
-                Text(
-                    "Colours are picked at random, well apart from each other. Tap one to change it; long-pressing " +
-                            "an account in a report does too.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = lc.mutedInk,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-                )
-                if (topLevels.isEmpty()) {
-                    Text(
-                        "Open a journal to see its accounts here.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                    )
-                }
-                ContrastSlider(treeStyle.contrast) { c -> onTreeStyle(treeStyle.copy(contrast = c)) }
-                ShadingSlider(
-                    treeStyle.shading,
-                    // The shades of the first branch, as an example.
-                    exampleHue = topLevels.firstNotNullOfOrNull { branchHues[it] } ?: 210f,
-                    contrast = treeStyle.contrast,
-                ) { v -> onTreeStyle(treeStyle.copy(shading = v)) }
-                BranchColorsList(topLevels, branchHues, treeStyle.contrast, onEdit = { editingColor = it })
-                if (topLevels.size > 1) {
-                    TextButton(onClick = { onShuffleHues(topLevels) }, modifier = Modifier.padding(start = 12.dp)) {
-                        Text("New random colours")
-                    }
-                }
-            }
-            ToggleRow(
-                "Amount bars",
-                "A bar under each account showing its share of the account above it",
-                treeStyle.bars,
-            ) { v -> onTreeStyle(treeStyle.copy(bars = v)) }
-
-            Heading("Speed")
-            ToggleRow(
-                "Show how long saving takes",
-                "Adds the time to the message after each save, to find out what's slow on this phone",
-                showTimings,
-                onShowTimings,
-            )
-            lastSaveTimings?.let {
-                Text(
-                    "Last save: $it",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = lc.mutedInk,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-                )
-            }
-
-            Heading("Backups")
-            Text(
-                "Copies of the journal are saved next to it, named like ${ui.journalName ?: "ledger.journal"}.2026-10-27_193012.bak. " +
-                        "If saving a change ever fails, the journal is put back as it was either way.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = lc.mutedInk,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-            )
-
-            if (ui.journalName == null) {
-                Text(
-                    if (ui.noJournal) "Open your journal from the menu to set up backups."
-                    else "Open your journal from the menu (not with Open with) to set up backups.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-                )
-            } else {
-                // Folder
-                Column(
-                    Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text("Backup folder", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        ui.folderName?.let { "$it. Backups are saved here." }
-                            ?: "Not chosen. Android only lets Ledgedroid create files in a folder you choose, so choose the folder that contains ${ui.journalName}.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (ui.folderName == null) MaterialTheme.colorScheme.error else lc.mutedInk,
-                    )
-                    OutlinedButton(onClick = onChooseFolder) { Text(if (ui.folderName == null) "Choose folder" else "Change folder") }
-                }
-
-                ChoiceRow(
-                    title = "Back up regularly",
-                    detail = "Checked in the background a few times a day, and when you open the app",
-                    value = s.schedule.label,
-                    choices = BackupSchedule.entries.map { it.label to it },
-                ) { v -> onSettings { it.copy(schedule = v) } }
-                ToggleRow(
-                    "Back up before each change",
-                    "Before adding, editing or deleting a transaction in the app",
-                    s.beforeChange,
-                ) { v -> onSettings { it.copy(beforeChange = v) } }
-                ToggleRow(
-                    "Skip if unchanged",
-                    "Don't save a new backup when the journal is the same as the latest one",
-                    s.skipUnchanged,
-                ) { v -> onSettings { it.copy(skipUnchanged = v) } }
-                ChoiceRow(
-                    title = "Backups to keep",
-                    detail = "Older backups are deleted. Only files named like the example above are ever deleted.",
-                    value = keepLabel(s.keep),
-                    choices = BackupSettings.KEEP_CHOICES.map { keepLabel(it) to it },
-                ) { v -> onSettings { it.copy(keep = v) } }
-
-                Column(
-                    Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val last = ui.lastBackupAt?.let { "Last backup or check: ${Backups.formatTime(it).format(WHEN)}" }
-                        ?: "No backups yet"
-                    Text(last, style = MaterialTheme.typography.bodySmall, color = lc.mutedInk)
-                    ui.lastError?.let {
-                        Text(
-                            "The last backup failed: $it",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
+                    // Quick add's own options, once it's in use.
+                    if (quickAdd || quickAddDefault) {
+                        ToggleRow(
+                            "Enter takes the only suggestion",
+                            if (quickAddEnterTakesOnly) "In quick add, when what you've typed leaves one payee, template or account, Enter uses it " +
+                                    "(\"groc\" becomes expenses:food:groceries). A whole name you've typed is kept as it is."
+                            else "In quick add, Enter uses what you've typed; Tab picks a suggestion.",
+                            quickAddEnterTakesOnly,
+                            onQuickAddEnterTakesOnly,
+                        )
+                        ToggleRow(
+                            "Fill in quick add's defaults",
+                            if (quickAddFill) "Each prompt starts with its default as text you can edit, like the form (eg a template's account)."
+                            else "Each prompt shows its default as a grey hint; Enter takes it, typing replaces it.",
+                            quickAddFill,
+                            onQuickAddFill,
                         )
                     }
-                    if (s.enabled && ui.folderName == null) {
-                        Text(
-                            "Backups are turned on but won't be made until you choose a folder.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                    Button(onClick = onBackUpNow, enabled = ui.folderName != null && !ui.busy) { Text("Back up now") }
-                }
 
-                if (ui.backups.isNotEmpty()) {
-                    Heading("Backups in the folder (${ui.backups.size})")
-                    ui.backups.asReversed().forEach { b ->
+                    Heading("Intelligent mode")
+                    ToggleRow(
+                        "Intelligent mode",
+                        "Adding works like hledger-iadd: your last transaction with the same description is followed, " +
+                                "its next account and its amounts suggested until it balances; suggestions match loosely (e:f:c " +
+                                "finds expenses:food:coffee), most used first; text ; comment adds a comment; and a duplicate is " +
+                                "pointed out before it's added. In the form, picking a payee fills in its last accounts.",
+                        intelligent,
+                        onIntelligent,
+                    )
+                    // The parts that take the most work, to turn off on a slower phone.
+                    if (intelligent) {
+                        Column(Modifier.padding(start = 16.dp)) {
+                            ToggleRow(
+                                "Followed amounts as hints",
+                                if (followedAmountsAsHints) "In quick add, the amount from the transaction being followed is a grey hint, " +
+                                        "even when defaults are filled in: Enter takes it, or type the real one." +
+                                        if (!quickAddFill) " (Defaults are hints anyway while Fill in quick add's defaults is off.)" else ""
+                                else "In quick add, the amount from the transaction being followed is filled in like the other defaults " +
+                                        "(when Fill in quick add's defaults is on).",
+                                followedAmountsAsHints,
+                                onFollowedAmountsAsHints,
+                            )
+                            Advanced(2) {
+                                ToggleRow(
+                                    "Loose account matching",
+                                    if (intelligentFuzzy) "e:f:c or efc finds expenses:food:coffee. Turn off if typing feels slow."
+                                    else "Off: suggestions have every word typed somewhere (food cof), which is quicker.",
+                                    intelligentFuzzy,
+                                    onIntelligentFuzzy,
+                                )
+                                if (lightweight && LedgerViewModel.LightPart.INTELLIGENT !in lightOff) Text(
+                                    "Lightweight mode (Settings › Performance) turns both of these off for now.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LocalLedgerColors.current.mutedInk,
+                                    modifier = Modifier.padding(horizontal = 24.dp),
+                                )
+                                ToggleRow(
+                                    "Check for duplicates",
+                                    if (intelligentDuplicates) "Before adding, look through the journal for the same transaction. Turn off if it's slow with a big journal."
+                                    else "Off: a transaction just like one in the journal isn't pointed out.",
+                                    intelligentDuplicates,
+                                    onIntelligentDuplicates,
+                                )
+                            }
+                        }
+                    }
+                }
+                SettingsPage.REPORTS -> {
+                    Heading("Opening")
+                    ChoiceRow(
+                        "Open on",
+                        "The screen the app starts on. Back goes to Accounts; a widget, shortcut or shared text opens what it asks for.",
+                        landing.label,
+                        LedgerViewModel.Landing.entries.map { it.label to it },
+                        onLanding,
+                    )
+
+                    Heading("Appearance")
+                    ToggleRow(
+                        "Colour branches",
+                        "Each top-level account in its own colour, tinting its rows, with darker shades of it for the accounts below",
+                        treeStyle.colors,
+                    ) { v -> onTreeStyle(treeStyle.copy(colors = v)) }
+                    if (treeStyle.colors) {
                         Text(
-                            b.time?.format(WHEN) ?: b.name,
-                            style = MaterialTheme.typography.bodyMedium,
+                            "Colours are picked at random, well apart from each other. Tap one to change it; long-pressing " +
+                                    "an account in a report does too.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = lc.mutedInk,
                             modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
                         )
+                        if (topLevels.isEmpty()) {
+                            Text(
+                                "Open a journal to see its accounts here.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                            )
+                        }
+                        BranchColorsList(topLevels, branchHues, treeStyle.contrast, onEdit = { editingColor = it })
+                        if (topLevels.size > 1) {
+                            TextButton(onClick = { onShuffleHues(topLevels) }, modifier = Modifier.padding(start = 12.dp)) {
+                                Text("New random colours")
+                            }
+                        }
+                        // How strong and how varied the colours are: set once, rarely changed.
+                        Advanced(2) {
+                            ContrastSlider(treeStyle.contrast) { c -> onTreeStyle(treeStyle.copy(contrast = c)) }
+                            ShadingSlider(
+                                treeStyle.shading,
+                                // The shades of the first branch, as an example.
+                                exampleHue = topLevels.firstNotNullOfOrNull { branchHues[it] } ?: 210f,
+                                contrast = treeStyle.contrast,
+                            ) { v -> onTreeStyle(treeStyle.copy(shading = v)) }
+                        }
                     }
-                    Text(
-                        "To restore one, copy it over the journal with a file manager, or open it here with Open journal file.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = lc.mutedInk,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                    )
-                }
-            }
+                    ToggleRow(
+                        "Amount bars",
+                        "A bar under each account showing its share of the account above it",
+                        treeStyle.bars,
+                    ) { v -> onTreeStyle(treeStyle.copy(bars = v)) }
 
-            Heading("About")
-            Row(
-                Modifier.fillMaxWidth().clickable(onClick = onAbout).padding(horizontal = 24.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("About Ledgedroid", style = MaterialTheme.typography.bodyLarge)
-                    Text("Version, links and credits", style = MaterialTheme.typography.bodySmall, color = lc.mutedInk)
+                    PageLink("Account types", "Which accounts are assets, liabilities, income, expenses…, for the reports") { go(SettingsPage.ACCOUNT_TYPES) }
+                }
+                SettingsPage.ACCOUNT_TYPES -> {
+                    AccountTypesSection(journal, onAccountType)
+                }
+                SettingsPage.SHARING -> {
+                    Heading("Sharing")
+                    Row(
+                        Modifier.fillMaxWidth().clickable(onClick = onSharePatterns).padding(horizontal = 24.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 16.dp)) {
+                            Text("Share patterns", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "Share a bank message or a note to Ledgedroid to start quick add with it filled in. " +
+                                        if (sharePatternCount == 0) "Add patterns of your own to read other wording."
+                                        else "$sharePatternCount pattern${if (sharePatternCount == 1) "" else "s"} of your own.",
+                                style = MaterialTheme.typography.bodySmall, color = LocalLedgerColors.current.mutedInk,
+                            )
+                        }
+                        Text("Patterns…", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
+
+                    Heading("Reminders")
+                    NotificationsSection(alertSettings, notificationsAllowed, scheduledTemplates, onAlertSettings)
+                }
+                SettingsPage.FILES -> {
+                    Heading("Included files")
+                    IncludedFilesSection(includeFolder, journal?.includedFiles.orEmpty(),
+                        journal?.warnings?.any { it.message.contains("include directive") } == true || journal?.includedFiles?.isNotEmpty() == true,
+                        onChooseIncludeFolder, onForgetIncludeFolder)
+
+                    Heading("Backups")
+                    Text(
+                        "Copies of the journal are saved next to it, named like ${ui.journalName ?: "ledger.journal"}.2026-10-27_193012.bak. " +
+                                "If saving a change ever fails, the journal is put back as it was either way.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = lc.mutedInk,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                    )
+
+                    if (ui.journalName == null) {
+                        Text(
+                            if (ui.noJournal) "Open your journal from the menu to set up backups."
+                            else "Open your journal from the menu (not with Open with) to set up backups.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                        )
+                    } else {
+                        // Folder
+                        Column(
+                            Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("Backup folder", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                ui.folderName?.let { "$it. Backups are saved here." }
+                                    ?: "Not chosen. Android only lets Ledgedroid create files in a folder you choose, so choose the folder that contains ${ui.journalName}.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (ui.folderName == null) MaterialTheme.colorScheme.error else lc.mutedInk,
+                            )
+                            OutlinedButton(onClick = onChooseFolder) { Text(if (ui.folderName == null) "Choose folder" else "Change folder") }
+                        }
+
+                        ChoiceRow(
+                            title = "Back up regularly",
+                            detail = "Checked in the background a few times a day, and when you open the app",
+                            value = s.schedule.label,
+                            choices = BackupSchedule.entries.map { it.label to it },
+                        ) { v -> onSettings { it.copy(schedule = v) } }
+                        ToggleRow(
+                            "Back up before each change",
+                            "Before adding, editing or deleting a transaction in the app",
+                            s.beforeChange,
+                        ) { v -> onSettings { it.copy(beforeChange = v) } }
+                        Advanced(2) {
+                            ToggleRow(
+                                "Skip if unchanged",
+                                "Don't save a new backup when the journal is the same as the latest one",
+                                s.skipUnchanged,
+                            ) { v -> onSettings { it.copy(skipUnchanged = v) } }
+                            ChoiceRow(
+                                title = "Backups to keep",
+                                detail = "Older backups are deleted. Only files named like the example above are ever deleted.",
+                                value = keepLabel(s.keep),
+                                choices = BackupSettings.KEEP_CHOICES.map { keepLabel(it) to it },
+                            ) { v -> onSettings { it.copy(keep = v) } }
+                        }
+
+                        Column(
+                            Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val last = ui.lastBackupAt?.let { "Last backup or check: ${Backups.formatTime(it).format(WHEN)}" }
+                                ?: "No backups yet"
+                            Text(last, style = MaterialTheme.typography.bodySmall, color = lc.mutedInk)
+                            ui.lastError?.let {
+                                Text(
+                                    "The last backup failed: $it",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            if (s.enabled && ui.folderName == null) {
+                                Text(
+                                    "Backups are turned on but won't be made until you choose a folder.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                            Button(onClick = onBackUpNow, enabled = ui.folderName != null && !ui.busy) { Text("Back up now") }
+                        }
+
+                        if (ui.backups.isNotEmpty()) Folded("Show backups (${ui.backups.size})", "Hide backups") {
+                            ui.backups.asReversed().forEach { b ->
+                                Text(
+                                    b.time?.format(WHEN) ?: b.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                                )
+                            }
+                            Text(
+                                "To restore one, copy it over the journal with a file manager, or open it here with Open journal file.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = lc.mutedInk,
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+                SettingsPage.PERFORMANCE -> {
+                    Heading("Lightweight mode")
+                    ToggleRow(
+                        "Lightweight mode",
+                        if (lightweight) "On: faster on older phones, leaving out the parts below that are ticked. Each can be turned off."
+                        else "Leave out the work that slows older phones down, chiefly when adding and editing transactions. " +
+                                "Each part can be chosen once it's on.",
+                        lightweight,
+                        onLightweight,
+                    )
+                    // Each part on its own, while Lightweight mode is on.
+                    if (lightweight) {
+                        Column(Modifier.padding(start = 16.dp)) {
+                            LedgerViewModel.LightPart.entries.forEach { part ->
+                                ToggleRow(part.label, part.detail, part !in lightOff) { on -> onLightPart(part, on) }
+                            }
+                        }
+                    }
+
+                    Advanced(1) {
+                        ToggleRow(
+                            "Show how long saving takes",
+                            "Adds the time to the message after each save, to find out what's slow on this phone",
+                            showTimings,
+                            onShowTimings,
+                        )
+                        lastSaveTimings?.let {
+                            Text(
+                                "Last save: $it",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = lc.mutedInk,
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -427,6 +478,50 @@ fun SettingsScreen(
 }
 
 private fun keepLabel(n: Int) = if (n == 0) "All" else "$n"
+
+/** Settings' pages: the categories, and Account types within Reports & display. */
+enum class SettingsPage(val title: String, val parent: SettingsPage? = null) {
+    ADDING("Adding transactions"),
+    REPORTS("Reports & display"),
+    ACCOUNT_TYPES("Account types", REPORTS),
+    SHARING("Sharing & automation"),
+    FILES("Files & backups"),
+    PERFORMANCE("Performance"),
+}
+
+/** A row that opens a page (or the About screen): a title, what's set there now, and an icon. */
+@Composable
+private fun PageLink(title: String, summary: String, icon: ImageVector? = null, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(20.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = LocalLedgerColors.current.mutedInk)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = LocalLedgerColors.current.mutedInk)
+    }
+}
+
+/** Rarely changed options, folded away until asked for: "Advanced ([count])". */
+@Composable
+private fun Advanced(count: Int, content: @Composable () -> Unit) =
+    Folded("Advanced ($count)", "Hide advanced", content)
+
+/** Something folded away behind a link, which opens and closes it in place. */
+@Composable
+private fun Folded(show: String, hide: String, content: @Composable () -> Unit) {
+    var open: Boolean by rememberSaveable { mutableStateOf(false) }
+    TextButton(onClick = { open = !open }, modifier = Modifier.padding(start = 12.dp)) {
+        Text(if (open) hide else show)
+    }
+    if (open) content()
+}
 
 @Composable
 private fun Heading(text: String) {

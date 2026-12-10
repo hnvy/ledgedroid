@@ -807,7 +807,7 @@ private class ParseRun(
             JournalIssue(
                 0,
                 "Skipped $skippedIncludes include directive(s): included files are only read once the journal's " +
-                        "folder is chosen, in Settings › Included files."
+                        "folder is chosen, in Settings › Files & backups."
             )
         )
     }

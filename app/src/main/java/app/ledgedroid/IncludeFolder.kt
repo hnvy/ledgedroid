@@ -84,7 +84,7 @@ class IncludeFolder(private val context: Context, private val tree: Uri, private
                 }
             }
         } catch (e: SecurityException) {
-            throw IncludeException("the folder can no longer be read; choose it again in Settings › Included files")
+            throw IncludeException("the folder can no longer be read; choose it again in Settings › Files & backups")
         }
         out
     }

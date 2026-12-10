@@ -3,7 +3,7 @@ package app.ledgedroid.core
 import java.math.BigDecimal
 
 /**
- * Intelligent mode (Settings › Adding transactions), after hledger-iadd's suggestions:
+ * Intelligent mode (Settings › Adding transactions), after hledger-iadd's suggestions (its Model.hs):
  *
  *  - Matching: every word typed must be in the suggestion, and an account can also be matched by the
  *    start of each of its parts, so "e:f:c" or "ex fo co" finds expenses:food:coffee (iadd's fuzzy
