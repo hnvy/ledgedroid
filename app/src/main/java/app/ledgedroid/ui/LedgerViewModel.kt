@@ -363,6 +363,13 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     private val _accountTypes = MutableStateFlow(Store.readAccountTypes(prefs))
 
     /**
+     * Accounts not suggested when adding, each with its subaccounts (Settings › Adding transactions ›
+     * Accounts not suggested). Remembered. Declared before anything reads a journal, as suggestions use it.
+     */
+    private val _notSuggested = MutableStateFlow<Set<String>>(prefs.getStringSet(KEY_NOT_SUGGESTED, null).orEmpty().toSet())
+    val notSuggested: StateFlow<Set<String>> = _notSuggested.asStateFlow()
+
+    /**
      * Lightweight mode: the journal has changed (a change made in the app) since it was last read, so the
      * screens don't show it yet; ↻ (or Refresh) reads it. Declared before anything reads a journal, as
      * reading clears it.
@@ -555,7 +562,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _load.collect { load ->
                 val journal = (load as? LoadState.Loaded)?.journal ?: return@collect
-                _suggestions.value = withContext(Dispatchers.Default) { EntrySuggestions(journal) }
+                _suggestions.value = withContext(Dispatchers.Default) { EntrySuggestions(journal).withNotSuggested(_notSuggested.value) }
             }
         }
     }
@@ -2113,6 +2120,23 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
         name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default
 
+    // ------------------------------------------------------------------ accounts not suggested
+
+    fun setNotSuggested(accounts: Set<String>) {
+        val clean: Set<String> = accounts.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        _notSuggested.value = clean
+        prefs.edit().putStringSet(KEY_NOT_SUGGESTED, clean).apply()
+        // Straight away, without reading the journal again.
+        val now: EntrySuggestions? = _suggestions.value
+        _suggestions.value = now?.withNotSuggested(clean)
+    }
+
+    /** Stop suggesting [account] when adding, or suggest it again (from its long-press menu). */
+    fun toggleSuggested(account: String) {
+        val now: Set<String> = _notSuggested.value
+        setNotSuggested(if (account in now) now - account else now + account)
+    }
+
     // ------------------------------------------------------------------ bottom navigation bar
 
     /** The bottom navigation bar's tabs: the places people go most, each the root of the screens. */
@@ -2190,6 +2214,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_LIGHT_OFF = "lightweightPartsOff"
         private const val KEY_LANDING = "landingScreen"
         private const val KEY_BOTTOM_BAR = "bottomNavigationBar"
+        private const val KEY_NOT_SUGGESTED = "accountsNotSuggested"
 
         /** The tab [screens] show, when they're just a tab's own screen; null when something's open on top. */
         fun tabOf(screens: List<Screen>): Tab? = when {

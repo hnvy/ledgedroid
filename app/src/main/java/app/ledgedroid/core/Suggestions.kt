@@ -8,6 +8,11 @@ class EntrySuggestions private constructor(
     val payees: List<String>,
     /** Payees declared with payee directives, in declaration order. */
     val declaredPayees: List<String> = emptyList(),
+    /**
+     * Accounts never suggested when adding (Settings › Adding transactions › Accounts not suggested), each
+     * with its subaccounts: closed or opening-balance accounts, say. Typed in full, they're still taken.
+     */
+    val notSuggested: Set<String> = emptySet(),
 ) {
     constructor(journal: Journal) : this(
         accountUses = HashMap<String, Int>().also { uses ->
@@ -73,8 +78,18 @@ class EntrySuggestions private constructor(
         }
         val payee = draft.payee.trim()
         val payees = if (payee.isEmpty()) payees else listOf(payee) + payees.filter { it != payee }
-        return EntrySuggestions(accounts, commodities, payees, declaredPayees)
+        return EntrySuggestions(accounts, commodities, payees, declaredPayees, notSuggested)
     }
+
+    /** These suggestions with [accounts] (and their subaccounts) not suggested. */
+    fun withNotSuggested(accounts: Set<String>): EntrySuggestions =
+        if (accounts == notSuggested) this else EntrySuggestions(accountUses, commodityUses, payees, declaredPayees, accounts)
+
+    /** Whether [account] may be suggested: it isn't, nor is it under, an account not suggested. */
+    fun isSuggested(account: String): Boolean = notSuggested.none { h -> account == h || account.startsWith("$h:") }
+
+    /** The accounts that are suggested, most used first. */
+    private val suggestible: List<String> by lazy { if (notSuggested.isEmpty()) accounts else accounts.filter(::isSuggested) }
 
     fun isKnownAccount(account: String): Boolean = account.trim() in accountUses
 
@@ -86,11 +101,11 @@ class EntrySuggestions private constructor(
     fun accountsMatching(text: String, limit: Int = 8, intelligent: Boolean = false, fuzzy: Boolean = true): List<String> {
         // Intelligent mode: iadd's matching (words anywhere, or with [fuzzy] the starts of the account's
         // parts), most used first. Stops at [limit] matches rather than checking every account.
-        if (intelligent) return accounts.asSequence().filter { a -> a != text.trim() && Intelligent.matches(text, a, fuzzy) }.take(limit).toList()
+        if (intelligent) return suggestible.asSequence().filter { a -> a != text.trim() && Intelligent.matches(text, a, fuzzy) }.take(limit).toList()
         val words = text.lowercase().split(Regex("[\\s:]+")).filter { it.isNotEmpty() }
-        if (words.isEmpty()) return accounts.take(limit)
+        if (words.isEmpty()) return suggestible.take(limit)
         val last = words.last()
-        return accounts
+        return suggestible
             .filter { a -> a != text.trim() && a.lowercase().let { l -> words.all { l.contains(it) } } }
             .sortedBy { a -> if (a.lowercase().split(':').any { it.startsWith(last) }) 0 else 1 }
             .take(limit)

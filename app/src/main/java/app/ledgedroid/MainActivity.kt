@@ -132,6 +132,7 @@ fun LedgerApp(vm: LedgerViewModel) {
     val headerCollapsed by vm.headerCollapsed.collectAsStateWithLifecycle()
     val lightweight by vm.lightweight.collectAsStateWithLifecycle()
     val bottomBarOn by vm.bottomBar.collectAsStateWithLifecycle()
+    val notSuggested by vm.notSuggested.collectAsStateWithLifecycle()
     val lightOff by vm.lightOff.collectAsStateWithLifecycle()
     // Lightweight mode's parts in effect: the mode on, and that part not turned off.
     val lightIntelligent = lightweight && LedgerViewModel.LightPart.INTELLIGENT !in lightOff
@@ -237,6 +238,8 @@ fun LedgerApp(vm: LedgerViewModel) {
                     undoUi = undoUi,
                     stale = stale,
                     bottomBar = tab != null,
+                    notSuggested = notSuggested,
+                    onToggleSuggested = vm::toggleSuggested,
                     onUndo = vm::undo,
                     onRedo = vm::redo,
                     headerCollapsed = headerCollapsed,
@@ -436,6 +439,8 @@ fun LedgerApp(vm: LedgerViewModel) {
                     onLanding = vm::setLanding,
                     bottomBar = bottomBarOn,
                     onBottomBar = vm::setBottomBar,
+                    notSuggested = notSuggested,
+                    onNotSuggested = vm::setNotSuggested,
                     onAbout = { vm.push(Screen.About) },
                     intelligent = intelligent,
                     onIntelligent = vm::setIntelligent,

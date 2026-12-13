@@ -253,6 +253,9 @@ internal fun AccountActionsSheet(
     hideKeepsTotals: Boolean = false,
     /** Rename the account across the journal; null hides the item. */
     onRename: (() -> Unit)? = null,
+    /** Whether the account is suggested when adding, and switching that; null hides the item. */
+    suggested: Boolean? = null,
+    onToggleSuggested: () -> Unit = {},
 ) {
     val lc = LocalLedgerColors.current
     val name = account.removePrefix("$UNBUDGETED:")
@@ -276,6 +279,17 @@ internal fun AccountActionsSheet(
                 leadingContent = { Icon(Icons.Default.Star, contentDescription = null, tint = lc.pin) },
                 modifier = Modifier.clickable(onClick = onPin),
             )
+            if (suggested != null) {
+                ListItem(
+                    headlineContent = { Text(if (suggested) "Don't suggest when adding" else "Suggest when adding again") },
+                    supportingContent = {
+                        Text(if (suggested) "Leave it, and its subaccounts, out of the suggestions in the form and quick add (it can still be typed)"
+                        else "It's not suggested when adding now; suggest it again")
+                    },
+                    leadingContent = { Icon(Icons.Default.Close, contentDescription = null) },
+                    modifier = Modifier.clickable(onClick = onToggleSuggested),
+                )
+            }
             if (onRename != null) {
                 ListItem(
                     headlineContent = { Text("Rename…") },

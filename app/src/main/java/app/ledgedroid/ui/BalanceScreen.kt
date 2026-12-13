@@ -140,6 +140,9 @@ fun BalanceScreen(
     stale: Boolean = false,
     /** The bottom navigation bar is shown: Payees, Saved reports and All transactions are there, not in ⋮. */
     bottomBar: Boolean = false,
+    /** Accounts not suggested when adding, and switching one (from an account's long-press menu). */
+    notSuggested: Set<String> = emptySet(),
+    onToggleSuggested: (String) -> Unit = {},
     /** What Undo and Redo would do, for the menu. */
     undoUi: LedgerViewModel.UndoUi = LedgerViewModel.UndoUi(),
     onUndo: () -> Unit = {},
@@ -475,6 +478,9 @@ fun BalanceScreen(
             },
             onColor = { editingColor = BranchColors.topLevel(account); actionsFor = null },
             onRename = if (account == UNBUDGETED || account.startsWith("$UNBUDGETED:")) null else ({ actionsFor = null; onRename(account) }),
+            // Directly not suggested, or under one that isn't: the item undoes it only for the account itself.
+            suggested = if (account == UNBUDGETED || account.startsWith("$UNBUDGETED:")) null else account !in notSuggested,
+            onToggleSuggested = { actionsFor = null; onToggleSuggested(account) },
         )
     }
     editingColor?.let { name ->

@@ -188,7 +188,9 @@ class QuickAdd(
                     ?: s.hints.account2?.takeIf { step.index == 1 }
                     ?: templatePosting(s, step.index)?.account?.takeIf { it.isNotBlank() }
                     // Intelligent: the similar transaction's next account, until it all balances.
-                    ?: s.reference?.takeIf { smart && !balanced }?.let { Intelligent.nextAccount(it, entered) },
+                    ?: s.reference?.takeIf { smart && !balanced }?.let { Intelligent.nextAccount(it, entered) }
+                        // Not an account that's not to be suggested: no default then.
+                        ?.takeIf { suggestions?.isSuggested(it) != false },
                 when {
                     balanced -> "It balances: Enter adds it, or add another account"
                     step.index >= 2 -> "Enter with nothing, or ., to finish"

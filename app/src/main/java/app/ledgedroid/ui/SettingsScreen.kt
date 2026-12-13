@@ -1,5 +1,8 @@
 package app.ledgedroid.ui
 
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.Close
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.Icons
@@ -82,6 +85,9 @@ fun SettingsScreen(
     onQuickAdd: (Boolean) -> Unit,
     quickAddDefault: Boolean,
     onQuickAddDefault: (Boolean) -> Unit,
+    /** Accounts not suggested when adding (each with its subaccounts). */
+    notSuggested: Set<String> = emptySet(),
+    onNotSuggested: (Set<String>) -> Unit = {},
     /** The bottom navigation bar: Accounts · Transactions · Payees · Reports one tap away. */
     bottomBar: Boolean = true,
     onBottomBar: (Boolean) -> Unit = {},
@@ -243,7 +249,15 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    Heading("Suggestions")
+                    PageLink(
+                        "Accounts not suggested",
+                        if (notSuggested.isEmpty()) "None: every account can be suggested"
+                        else notSuggested.sorted().joinToString(", ").let { if (it.length > 60) "${notSuggested.size} accounts" else it },
+                    ) { go(SettingsPage.NOT_SUGGESTED) }
                 }
+                SettingsPage.NOT_SUGGESTED -> NotSuggestedPage(journal, notSuggested, onNotSuggested)
                 SettingsPage.REPORTS -> {
                     Heading("Opening")
                     ChoiceRow(
@@ -494,11 +508,60 @@ private fun keepLabel(n: Int) = if (n == 0) "All" else "$n"
 /** Settings' pages: the categories, and Account types within Reports & display. */
 enum class SettingsPage(val title: String, val parent: SettingsPage? = null) {
     ADDING("Adding transactions"),
+    NOT_SUGGESTED("Accounts not suggested", ADDING),
     REPORTS("Reports & display"),
     ACCOUNT_TYPES("Account types", REPORTS),
     SHARING("Sharing & automation"),
     FILES("Files & backups"),
     PERFORMANCE("Performance"),
+}
+
+/**
+ * Settings › Adding transactions › Accounts not suggested: the accounts left out of the suggestions when adding
+ * (with their subaccounts), each with ✕ to suggest it again, and a box to add one (declared accounts first).
+ */
+@Composable
+private fun NotSuggestedPage(journal: Journal?, notSuggested: Set<String>, onChange: (Set<String>) -> Unit) {
+    val lc = LocalLedgerColors.current
+    var typed: String by remember { mutableStateOf("") }
+    // Declared accounts first, then the others used in the journal.
+    val candidates: List<String> = remember(journal) {
+        val declared = journal?.declaredAccounts.orEmpty()
+        val used = journal?.transactions.orEmpty().flatMap { t -> t.postings.map { it.account } }.distinct().sorted()
+        (declared + used).distinct()
+    }
+    Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "These accounts, and the accounts under them, aren't suggested in the form or quick add: closed accounts, " +
+                    "opening balances and the like. Typed in full, they're still taken. Intelligent mode won't fill one in either.",
+            style = MaterialTheme.typography.bodySmall, color = lc.mutedInk,
+        )
+        if (notSuggested.isEmpty()) Text("None yet.", style = MaterialTheme.typography.bodyMedium)
+        notSuggested.sorted().forEach { a ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(a, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                IconButton(onClick = { onChange(notSuggested - a) }) { Icon(Icons.Default.Close, contentDescription = "Suggest $a again") }
+            }
+        }
+        OutlinedTextField(
+            value = typed,
+            onValueChange = { typed = it },
+            label = { Text("Add an account") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        val t = typed.trim().lowercase()
+        val shown = candidates.filter { it !in notSuggested && (t.isEmpty() || it.lowercase().contains(t)) }.take(8)
+        shown.forEach { a ->
+            Text(
+                a,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.fillMaxWidth().clickable { onChange(notSuggested + a); typed = "" }.padding(vertical = 8.dp),
+            )
+        }
+        if (journal == null) Text("Open a journal to choose from its accounts.", style = MaterialTheme.typography.bodySmall, color = lc.mutedInk)
+    }
 }
 
 /** A row that opens a page (or the About screen): a title, what's set there now, and an icon. */
