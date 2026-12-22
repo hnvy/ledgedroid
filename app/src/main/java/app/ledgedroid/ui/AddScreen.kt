@@ -568,7 +568,9 @@ private fun PostingRow(
                     onValueChange = { onChange(posting.copy(account = it)) },
                     onPick = { onChange(posting.copy(account = it)) },
                     error = accountError,
-                    supporting = if (isNew && accountError == null) "New account" else null,
+                    supporting = suggestions?.resolveNickname(posting.account)?.let { "Nickname: becomes $it" }
+                        ?: if (isNew && accountError == null) "New account" else null,
+                    expand = { suggestions?.resolveNickname(it) },
                     modifier = Modifier.weight(1f),
                     moveFocusOnPick = true,
                 )
@@ -792,6 +794,8 @@ private fun AutoField(
     /** Whether the text is already a complete value, eg a known account, so Next keeps it as typed. */
     isExact: (String) -> Boolean = { false },
     suggestionNote: ((String) -> String?)? = null,
+    /** What the text becomes when moving on from the box, eg a nickname's account; null to keep it. */
+    expand: (String) -> String? = { null },
 ) {
     val focusManager = LocalFocusManager.current
     Column(modifier) {
@@ -806,13 +810,22 @@ private fun AutoField(
             // Next (or Enter) with exactly one suggestion takes it, then moves on as usual. Text that is
             // already a complete value is kept, so "assets:cash" isn't replaced by "assets:cash:wallet".
             keyboardActions = KeyboardActions(onNext = {
-                if (value.isNotBlank() && !isExact(value)) suggestions().singleOrNull()?.let(onPick)
+                val expanded = expand(value)
+                if (expanded != null) onPick(expanded)
+                else if (value.isNotBlank() && !isExact(value)) suggestions().singleOrNull()?.let(onPick)
                 defaultKeyboardAction(ImeAction.Next)
             }),
             modifier = Modifier.fillMaxWidth()
                 .trackedAs(key)
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                .onFocusChanged { s -> if (s.isFocused) onFocus(key) else if (focused == key) onFocus(null) },
+                .onFocusChanged { s ->
+                    if (s.isFocused) onFocus(key)
+                    else if (focused == key) {
+                        // Leaving the box: a nickname becomes its account.
+                        expand(value)?.let(onPick)
+                        onFocus(null)
+                    }
+                },
         )
         if (focused == key) {
             SuggestionList(suggestions(), onPick = {

@@ -1,5 +1,7 @@
 package app.ledgedroid.ui
 
+import app.ledgedroid.core.nicknameProblem
+import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.PaddingValues
@@ -90,6 +92,9 @@ fun SettingsScreen(
     onQuickAdd: (Boolean) -> Unit,
     quickAddDefault: Boolean,
     onQuickAddDefault: (Boolean) -> Unit,
+    /** Account nicknames (account → nickname), and setting or removing one. */
+    nicknames: Map<String, String> = emptyMap(),
+    onNickname: (String, String?) -> Unit = { _, _ -> },
     /** Accounts not suggested when adding (each with its subaccounts). */
     notSuggested: Set<String> = emptySet(),
     onNotSuggested: (Set<String>) -> Unit = {},
@@ -150,6 +155,10 @@ fun SettingsScreen(
         // Accounts not suggested is a long list of its own: drawn as it scrolls, not inside the page's column.
         if (page == SettingsPage.NOT_SUGGESTED) {
             NotSuggestedPage(journal, notSuggested, onNotSuggested, Modifier.padding(padding))
+            return@Scaffold
+        }
+        if (page == SettingsPage.NICKNAMES) {
+            NicknamesPage(journal, nicknames, onNickname, Modifier.padding(padding))
             return@Scaffold
         }
         Column(
@@ -266,8 +275,13 @@ fun SettingsScreen(
                         if (notSuggested.isEmpty()) "None: every account can be suggested"
                         else notSuggested.sorted().joinToString(", ").let { if (it.length > 60) "${notSuggested.size} accounts" else it },
                     ) { go(SettingsPage.NOT_SUGGESTED) }
+                    PageLink(
+                        "Account nicknames",
+                        if (nicknames.isEmpty()) "Short names to type for long accounts, eg short saver"
+                        else nicknames.values.sorted().joinToString(", ").let { if (it.length > 60) "${nicknames.size} nicknames" else it },
+                    ) { go(SettingsPage.NICKNAMES) }
                 }
-                SettingsPage.NOT_SUGGESTED -> Unit // shown above, outside the column
+                SettingsPage.NOT_SUGGESTED, SettingsPage.NICKNAMES -> Unit // shown above, outside the column
                 SettingsPage.REPORTS -> {
                     Heading("Opening")
                     ChoiceRow(
@@ -519,6 +533,7 @@ private fun keepLabel(n: Int) = if (n == 0) "All" else "$n"
 enum class SettingsPage(val title: String, val parent: SettingsPage? = null) {
     ADDING("Adding transactions"),
     NOT_SUGGESTED("Accounts not suggested", ADDING),
+    NICKNAMES("Account nicknames", ADDING),
     REPORTS("Reports & display"),
     ACCOUNT_TYPES("Account types", REPORTS),
     SHARING("Sharing & automation"),
@@ -579,6 +594,110 @@ private fun NotSuggestedPage(journal: Journal?, notSuggested: Set<String>, onCha
             }
         }
     }
+}
+
+/**
+ * Settings › Adding transactions › Account nicknames: every account, those with a nickname first; tapping one
+ * opens a small dialog to set, change or remove its nickname. A filter at the top narrows a long list.
+ */
+@Composable
+private fun NicknamesPage(journal: Journal?, nicknames: Map<String, String>, onNickname: (String, String?) -> Unit, modifier: Modifier = Modifier) {
+    val lc = LocalLedgerColors.current
+    var filter: String by remember { mutableStateOf("") }
+    var editing: String? by remember { mutableStateOf<String?>(null) }
+    val candidates: List<String> = remember(journal) {
+        val declared = journal?.declaredAccounts.orEmpty()
+        val used = journal?.transactions.orEmpty().flatMap { t -> t.postings.map { it.account } }.distinct().sorted()
+        (declared + used).distinct()
+    }
+    val f = filter.trim().lowercase()
+    fun shown(a: String) = f.isEmpty() || a.lowercase().contains(f) || nicknames[a]?.lowercase()?.contains(f) == true
+    // With a nickname (those no longer in the journal included, so they can be removed), then the rest.
+    val named: List<String> = nicknames.keys.sorted().filter(::shown)
+    val others: List<String> = candidates.filter { it !in nicknames && shown(it) }
+    LazyColumn(modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(bottom = 32.dp)) {
+        item(key = "about") {
+            Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Give a long account a short name to type when adding, eg short saver for assets:bank:saving:restricted. " +
+                            "It's suggested as you type, and becomes the account when you move on; the journal always gets the full name.",
+                    style = MaterialTheme.typography.bodySmall, color = lc.mutedInk,
+                )
+                FilterField(applied = filter, onApply = { filter = it }, placeholder = "Find an account or nickname", modifier = Modifier.fillMaxWidth())
+                if (journal == null) Text("Open a journal to choose from its accounts.", style = MaterialTheme.typography.bodySmall, color = lc.mutedInk)
+            }
+        }
+        item(key = "h:named") { Heading("With a nickname (${nicknames.size})") }
+        if (named.isEmpty()) item(key = "none") {
+            Text(
+                if (nicknames.isEmpty()) "None yet: tap an account below to give it one." else "None match the filter.",
+                style = MaterialTheme.typography.bodyMedium, color = lc.mutedInk,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
+        }
+        items(named, key = { "n:$it" }) { a ->
+            NicknameRow(a, nicknames[a], note = if (a !in candidates && journal != null) "Not in the journal now" else null) { editing = a }
+        }
+        item(key = "h:others") { Heading("Other accounts") }
+        items(others, key = { "o:$it" }) { a -> NicknameRow(a, null, null) { editing = a } }
+    }
+    editing?.let { account ->
+        NicknameDialog(account, nicknames[account], nicknames, candidates,
+            onSave = { onNickname(account, it); editing = null },
+            onDismiss = { editing = null })
+    }
+}
+
+/** An account and its nickname, if it has one: tapping it opens the nickname dialog. */
+@Composable
+private fun NicknameRow(account: String, nickname: String?, note: String?, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(nickname ?: account, style = MaterialTheme.typography.bodyLarge)
+            if (nickname != null) Text(account, style = MaterialTheme.typography.bodySmall, color = LocalLedgerColors.current.mutedInk)
+            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LocalLedgerColors.current.mutedInk) }
+        }
+        Text(if (nickname == null) "Add" else "Change", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/** Set, change or remove [account]'s nickname, saying what's wrong with one that can't be. */
+@Composable
+private fun NicknameDialog(
+    account: String,
+    current: String?,
+    nicknames: Map<String, String>,
+    accounts: List<String>,
+    onSave: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var text: String by remember { mutableStateOf(current.orEmpty()) }
+    val problem: String? = if (text.isBlank()) null else nicknameProblem(text, account, nicknames, accounts)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (current == null) "Nickname" else "Change nickname") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(account, style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text("Nickname, eg short saver") },
+                    singleLine = true,
+                    isError = problem != null,
+                    supportingText = problem?.let { p -> { Text(p) } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(text) }, enabled = text.isNotBlank() && problem == null) { Text("Save") } },
+        dismissButton = {
+            Row {
+                if (current != null) TextButton(onClick = { onSave(null) }) { Text("Remove") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
 }
 
 /** An account with a tick box: tapping the row ticks or unticks it, unless it's [enabled] false (ticked by its parent). */

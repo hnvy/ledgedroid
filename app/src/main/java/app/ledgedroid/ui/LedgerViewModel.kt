@@ -369,6 +369,10 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     private val _notSuggested = MutableStateFlow<Set<String>>(prefs.getStringSet(KEY_NOT_SUGGESTED, null).orEmpty().toSet())
     val notSuggested: StateFlow<Set<String>> = _notSuggested.asStateFlow()
 
+    /** Account nicknames, account → nickname. Remembered. Declared before anything reads a journal, as suggestions use them. */
+    private val _nicknames = MutableStateFlow<Map<String, String>>(Store.readNicknames(prefs))
+    val nicknames: StateFlow<Map<String, String>> = _nicknames.asStateFlow()
+
     /**
      * Lightweight mode: the journal has changed (a change made in the app) since it was last read, so the
      * screens don't show it yet; ↻ (or Refresh) reads it. Declared before anything reads a journal, as
@@ -562,7 +566,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _load.collect { load ->
                 val journal = (load as? LoadState.Loaded)?.journal ?: return@collect
-                _suggestions.value = withContext(Dispatchers.Default) { EntrySuggestions(journal).withNotSuggested(_notSuggested.value) }
+                _suggestions.value = withContext(Dispatchers.Default) { EntrySuggestions(journal).withNotSuggested(_notSuggested.value).withNicknames(_nicknames.value) }
             }
         }
     }
@@ -1098,7 +1102,11 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val src = source
-        val draft = _draft.value
+        // A nickname left in the form becomes its account: only full names are written.
+        val sug: EntrySuggestions? = _suggestions.value
+        val typed: TransactionDraft = _draft.value
+        val draft: TransactionDraft = if (sug == null || sug.nicknames.isEmpty()) typed
+        else typed.copy(postings = typed.postings.map { p -> sug.resolveNickname(p.account)?.let { p.copy(account = it) } ?: p })
         val styles = loaded.journal.styles
         val editing = (_screens.value.lastOrNull { it is Screen.Add } as? Screen.Add)?.editing
         val next = another && editing == null
@@ -2129,6 +2137,17 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         // Straight away, without reading the journal again.
         val now: EntrySuggestions? = _suggestions.value
         _suggestions.value = now?.withNotSuggested(clean)
+    }
+
+    /** Give [account] the nickname [nickname], or take its nickname away with null or blank. */
+    fun setNickname(account: String, nickname: String?) {
+        val now: Map<String, String> = _nicknames.value
+        val next: Map<String, String> = if (nickname.isNullOrBlank()) now - account else now + (account to nickname.trim().replace(Regex("\\s+"), " "))
+        _nicknames.value = next
+        Store.writeNicknames(prefs, next)
+        // Straight away, without reading the journal again.
+        val sug: EntrySuggestions? = _suggestions.value
+        _suggestions.value = sug?.withNicknames(next)
     }
 
     /** Stop suggesting [account] when adding, or suggest it again (from its long-press menu). */

@@ -325,7 +325,9 @@ class QuickAdd(
                     Entry.check(draft, styles).firstProblem?.let { return QuickResult.Problem(it) }
                     return next(s, s.copy(draft = draft, step = QuickStep.Confirm), "" to "")
                 }
-                val (account, comment) = Intelligent.splitComment(given)
+                val (typedAccount, comment) = Intelligent.splitComment(given)
+                // A nickname becomes its account (only full names are written).
+                val account = suggestions?.resolveNickname(typedAccount) ?: typedAccount
                 if (account.isEmpty()) return QuickResult.Problem("Type an account, or Tab through the suggestions")
                 if (account.any { it.isWhitespace() && it != ' ' } || account.contains("  ")) {
                     return QuickResult.Problem("An account can't contain two spaces or a tab")

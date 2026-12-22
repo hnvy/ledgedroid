@@ -33,6 +33,7 @@ internal object Store {
     private const val KEY_ACCOUNT_TYPES = "accountTypes"
     private const val KEY_SHARE_PATTERNS = "sharePatterns"
     private const val KEY_LOOKUP_TABLES = "lookupTables"
+    private const val KEY_NICKNAMES = "accountNicknames"
 
     /** Account types set in Settings, by account name. */
     fun readAccountTypes(prefs: SharedPreferences): Map<String, AccountType> {
@@ -80,6 +81,26 @@ internal object Store {
         writeList(prefs, KEY_SHARE_PATTERNS, patterns) { p ->
             JSONObject().put("id", p.id).put("name", p.name).put("regex", p.regex).put("templateId", p.templateId ?: "").put("enabled", p.enabled).put("moneyIn", p.moneyIn)
         }
+
+    /** Account nicknames: account → nickname (Settings › Adding transactions › Account nicknames). */
+    fun readNicknames(prefs: SharedPreferences): Map<String, String> {
+        val text: String = prefs.getString(KEY_NICKNAMES, null) ?: return emptyMap()
+        return runCatching {
+            val o = JSONObject(text)
+            val out = LinkedHashMap<String, String>()
+            for (account in o.keys()) {
+                val nick: String = o.optString(account)
+                if (nick.isNotBlank()) out[account] = nick
+            }
+            out
+        }.getOrDefault(emptyMap())
+    }
+
+    fun writeNicknames(prefs: SharedPreferences, nicknames: Map<String, String>) {
+        val o = JSONObject()
+        for ((account, nick) in nicknames) o.put(account, nick)
+        prefs.edit().putString(KEY_NICKNAMES, o.toString()).apply()
+    }
 
     /** Lookup tables for share patterns: a captured value to the account it means. */
     fun readLookupTables(prefs: SharedPreferences): List<LookupTable> = readList(prefs, KEY_LOOKUP_TABLES) { o ->
