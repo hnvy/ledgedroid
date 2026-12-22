@@ -1,5 +1,10 @@
 package app.ledgedroid.ui
 
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.filled.Close
@@ -142,6 +147,11 @@ fun SettingsScreen(
     val up: () -> Unit = { go(page?.parent) }
     BackHandler(enabled = page != null, onBack = up)
     Scaffold(topBar = { LedgerTopBar(page?.title ?: "Settings", if (page != null) up else onBack) }) { padding ->
+        // Accounts not suggested is a long list of its own: drawn as it scrolls, not inside the page's column.
+        if (page == SettingsPage.NOT_SUGGESTED) {
+            NotSuggestedPage(journal, notSuggested, onNotSuggested, Modifier.padding(padding))
+            return@Scaffold
+        }
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp),
         ) {
@@ -257,7 +267,7 @@ fun SettingsScreen(
                         else notSuggested.sorted().joinToString(", ").let { if (it.length > 60) "${notSuggested.size} accounts" else it },
                     ) { go(SettingsPage.NOT_SUGGESTED) }
                 }
-                SettingsPage.NOT_SUGGESTED -> NotSuggestedPage(journal, notSuggested, onNotSuggested)
+                SettingsPage.NOT_SUGGESTED -> Unit // shown above, outside the column
                 SettingsPage.REPORTS -> {
                     Heading("Opening")
                     ChoiceRow(
@@ -517,50 +527,72 @@ enum class SettingsPage(val title: String, val parent: SettingsPage? = null) {
 }
 
 /**
- * Settings › Adding transactions › Accounts not suggested: the accounts left out of the suggestions when adding
- * (with their subaccounts), each with ✕ to suggest it again, and a box to add one (declared accounts first).
+ * Settings › Adding transactions › Accounts not suggested: every account with a box to tick, ticked meaning
+ * it (and the accounts under it) isn't suggested when adding. A tap ticks or unticks it, so there's nothing to
+ * type; a filter at the top (applied with Enter, which also puts the keyboard away) narrows a long list.
+ * Ticked accounts come first; accounts under a ticked one show ticked and greyed, as they're left out with it.
  */
 @Composable
-private fun NotSuggestedPage(journal: Journal?, notSuggested: Set<String>, onChange: (Set<String>) -> Unit) {
+private fun NotSuggestedPage(journal: Journal?, notSuggested: Set<String>, onChange: (Set<String>) -> Unit, modifier: Modifier = Modifier) {
     val lc = LocalLedgerColors.current
-    var typed: String by remember { mutableStateOf("") }
+    var filter: String by remember { mutableStateOf("") }
     // Declared accounts first, then the others used in the journal.
     val candidates: List<String> = remember(journal) {
         val declared = journal?.declaredAccounts.orEmpty()
         val used = journal?.transactions.orEmpty().flatMap { t -> t.postings.map { it.account } }.distinct().sorted()
         (declared + used).distinct()
     }
-    Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            "These accounts, and the accounts under them, aren't suggested in the form or quick add: closed accounts, " +
-                    "opening balances and the like. Typed in full, they're still taken. Intelligent mode won't fill one in either.",
-            style = MaterialTheme.typography.bodySmall, color = lc.mutedInk,
-        )
-        if (notSuggested.isEmpty()) Text("None yet.", style = MaterialTheme.typography.bodyMedium)
-        notSuggested.sorted().forEach { a ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(a, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                IconButton(onClick = { onChange(notSuggested - a) }) { Icon(Icons.Default.Close, contentDescription = "Suggest $a again") }
+    val f = filter.trim().lowercase()
+    fun shown(a: String) = f.isEmpty() || a.lowercase().contains(f)
+    // Ticked ones, those no longer in the journal included, so they can be unticked.
+    val ticked: List<String> = notSuggested.sorted().filter(::shown)
+    val others: List<String> = candidates.filter { it !in notSuggested && shown(it) }
+    fun under(a: String): String? = notSuggested.firstOrNull { h -> a.startsWith("$h:") }
+    LazyColumn(modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(bottom = 32.dp)) {
+        item(key = "about") {
+            Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Tick the accounts to leave out of the suggestions in the form and quick add, with the accounts under them: " +
+                            "closed accounts, opening balances and the like. Typed in full, they're still taken.",
+                    style = MaterialTheme.typography.bodySmall, color = lc.mutedInk,
+                )
+                FilterField(applied = filter, onApply = { filter = it }, placeholder = "Find an account", modifier = Modifier.fillMaxWidth())
+                if (journal == null) Text("Open a journal to choose from its accounts.", style = MaterialTheme.typography.bodySmall, color = lc.mutedInk)
             }
         }
-        OutlinedTextField(
-            value = typed,
-            onValueChange = { typed = it },
-            label = { Text("Add an account") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        val t = typed.trim().lowercase()
-        val shown = candidates.filter { it !in notSuggested && (t.isEmpty() || it.lowercase().contains(t)) }.take(8)
-        shown.forEach { a ->
+        item(key = "h:ticked") { Heading("Not suggested (${notSuggested.size})") }
+        if (ticked.isEmpty()) item(key = "none") {
             Text(
-                a,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.fillMaxWidth().clickable { onChange(notSuggested + a); typed = "" }.padding(vertical = 8.dp),
+                if (notSuggested.isEmpty()) "None: every account can be suggested." else "None match the filter.",
+                style = MaterialTheme.typography.bodyMedium, color = lc.mutedInk,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             )
         }
-        if (journal == null) Text("Open a journal to choose from its accounts.", style = MaterialTheme.typography.bodySmall, color = lc.mutedInk)
+        items(ticked, key = { "t:$it" }) { a ->
+            AccountTickRow(a, ticked = true, note = if (a !in candidates && journal != null) "Not in the journal now" else null) { onChange(notSuggested - a) }
+        }
+        item(key = "h:others") { Heading("Suggested") }
+        items(others, key = { "o:$it" }) { a ->
+            val parent = under(a)
+            AccountTickRow(a, ticked = parent != null, note = parent?.let { "Under $it, so left out with it" }, enabled = parent == null) {
+                onChange(notSuggested + a)
+            }
+        }
+    }
+}
+
+/** An account with a tick box: tapping the row ticks or unticks it, unless it's [enabled] false (ticked by its parent). */
+@Composable
+private fun AccountTickRow(account: String, ticked: Boolean, note: String?, enabled: Boolean = true, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onToggle).padding(horizontal = 12.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = ticked, onCheckedChange = null, enabled = enabled)
+        Column(Modifier.weight(1f).padding(start = 8.dp, top = 8.dp, bottom = 8.dp)) {
+            Text(account, style = MaterialTheme.typography.bodyLarge, color = if (enabled) MaterialTheme.colorScheme.onSurface else LocalLedgerColors.current.mutedInk)
+            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LocalLedgerColors.current.mutedInk) }
+        }
     }
 }
 
