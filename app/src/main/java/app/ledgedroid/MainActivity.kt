@@ -134,6 +134,10 @@ fun LedgerApp(vm: LedgerViewModel) {
     val bottomBarOn by vm.bottomBar.collectAsStateWithLifecycle()
     val notSuggested by vm.notSuggested.collectAsStateWithLifecycle()
     val nicknames by vm.nicknames.collectAsStateWithLifecycle()
+    val addFromAccount by vm.addFromAccount.collectAsStateWithLifecycle()
+    // Adding from account pages, when it's turned on: + on the page, and the tree's long-press item.
+    fun addWith(account: String): (() -> Unit)? = if (addFromAccount) ({ vm.startAddWithAccount(account) }) else null
+    val prefillSlot by vm.prefillSlot.collectAsStateWithLifecycle()
     val lightOff by vm.lightOff.collectAsStateWithLifecycle()
     // Lightweight mode's parts in effect: the mode on, and that part not turned off.
     val lightIntelligent = lightweight && LedgerViewModel.LightPart.INTELLIGENT !in lightOff
@@ -241,6 +245,7 @@ fun LedgerApp(vm: LedgerViewModel) {
                     bottomBar = tab != null,
                     notSuggested = notSuggested,
                     onToggleSuggested = vm::toggleSuggested,
+                    onAddWithAccount = if (addFromAccount) { account: String -> vm.startAddWithAccount(account) } else null,
                     onUndo = vm::undo,
                     onRedo = vm::redo,
                     headerCollapsed = headerCollapsed,
@@ -282,6 +287,7 @@ fun LedgerApp(vm: LedgerViewModel) {
                     onBack = vm::back,
                     onOpenTransaction = { vm.push(Screen.TransactionDetail(it)) },
                     onSign = vm::setRegisterSign,
+                    onAdd = addWith(screen.target.account),
                     onFilter = vm::setRegisterFilter,
                 )
             }
@@ -444,6 +450,10 @@ fun LedgerApp(vm: LedgerViewModel) {
                     onNotSuggested = vm::setNotSuggested,
                     nicknames = nicknames,
                     onNickname = vm::setNickname,
+                    addFromAccount = addFromAccount,
+                    onAddFromAccount = vm::setAddFromAccount,
+                    prefillSlot = prefillSlot,
+                    onPrefillSlot = vm::setPrefillSlot,
                     onAbout = { vm.push(Screen.About) },
                     intelligent = intelligent,
                     onIntelligent = vm::setIntelligent,
@@ -553,7 +563,11 @@ fun LedgerApp(vm: LedgerViewModel) {
                         // Only the first: after Add, next the next one starts plain.
                         startTemplate = screen.templateId?.takeIf { addedInSession == 0 }
                             ?.let { id -> templates.firstOrNull { it.id == id } },
-                        startHints = screen.shared?.takeIf { addedInSession == 0 }?.hints() ?: QuickHints(),
+                        // Shared text's defaults (the first one only), and the account put in from its page (each time).
+                        startHints = (screen.shared?.takeIf { addedInSession == 0 }?.hints() ?: QuickHints()).let { h ->
+                            val p = screen.prefill
+                            if (p == null) h else if (p.second == 0) h.copy(account = p.first) else h.copy(account2 = p.first)
+                        },
                         sharedText = screen.shared?.text?.takeIf { addedInSession == 0 },
                         fillDefaults = quickAddFill,
                         intelligent = intelligent,

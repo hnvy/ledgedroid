@@ -1,5 +1,6 @@
 package app.ledgedroid.ui
 
+import app.ledgedroid.core.AccountPrefill
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.layout.PaddingValues
 import app.ledgedroid.core.Payees
@@ -332,10 +333,11 @@ fun AddScreen(
                 onValueChange = { v -> filledFrom = null; onChange { it.copy(payee = v) } },
                 onPick = { v ->
                     // Intelligent: with no accounts entered yet, start from the last transaction with this payee.
-                    val like = if (intelligent && draft.postings.all { it.isBlank }) similarTo(v) else null
+                    // (Also around an account put in from its page, kept in its place.)
+                    val like = if (intelligent && AccountPrefill.canFillAround(draft.postings)) similarTo(v) else null
                     if (like != null) {
                         val from = Entry.fromTransaction(like, styles, draft.date)
-                        onChange { it.copy(payee = v, postings = from.postings) }
+                        onChange { it.copy(payee = v, postings = AccountPrefill.keep(it.postings, from.postings)) }
                     } else onChange { it.copy(payee = v) }
                     filledFrom = like
                 },

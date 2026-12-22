@@ -1,5 +1,6 @@
 package app.ledgedroid.ui
 
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -253,6 +254,8 @@ internal fun AccountActionsSheet(
     hideKeepsTotals: Boolean = false,
     /** Rename the account across the journal; null hides the item. */
     onRename: (() -> Unit)? = null,
+    /** Add a transaction with this account (Add from account pages); null hides the item. */
+    onAddWith: (() -> Unit)? = null,
     /** Whether the account is suggested when adding, and switching that; null hides the item. */
     suggested: Boolean? = null,
     onToggleSuggested: () -> Unit = {},
@@ -279,6 +282,14 @@ internal fun AccountActionsSheet(
                 leadingContent = { Icon(Icons.Default.Star, contentDescription = null, tint = lc.pin) },
                 modifier = Modifier.clickable(onClick = onPin),
             )
+            if (onAddWith != null) {
+                ListItem(
+                    headlineContent = { Text("Add a transaction with this account") },
+                    supportingContent = { Text("Quick add or the form, with this account filled in") },
+                    leadingContent = { Icon(Icons.Default.Add, contentDescription = null) },
+                    modifier = Modifier.clickable(onClick = onAddWith),
+                )
+            }
             if (suggested != null) {
                 ListItem(
                     headlineContent = { Text(if (suggested) "Don't suggest when adding" else "Suggest when adding again") },

@@ -1,5 +1,6 @@
 package app.ledgedroid.ui
 
+import app.ledgedroid.core.PrefillSlot
 import app.ledgedroid.core.nicknameProblem
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.lazy.LazyColumn
@@ -92,6 +93,11 @@ fun SettingsScreen(
     onQuickAdd: (Boolean) -> Unit,
     quickAddDefault: Boolean,
     onQuickAddDefault: (Boolean) -> Unit,
+    /** Adding from account pages: on or off, and where it puts the account. */
+    addFromAccount: Boolean = false,
+    onAddFromAccount: (Boolean) -> Unit = {},
+    prefillSlot: PrefillSlot = PrefillSlot.AUTOMATIC,
+    onPrefillSlot: (PrefillSlot) -> Unit = {},
     /** Account nicknames (account → nickname), and setting or removing one. */
     nicknames: Map<String, String> = emptyMap(),
     onNickname: (String, String?) -> Unit = { _, _ -> },
@@ -268,6 +274,24 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    Heading("From an account")
+                    ToggleRow(
+                        "Add from account pages",
+                        if (addFromAccount) "A + on an account's page, and Add a transaction with this account in its long-press menu, " +
+                                "start one with that account filled in."
+                        else "Off: no + on account pages. On, adding from an account fills it in.",
+                        addFromAccount,
+                        onAddFromAccount,
+                    )
+                    if (addFromAccount) ChoiceRow(
+                        "Puts the account in",
+                        "Automatically, bank, cash and card accounts go in Account 2 (where the money came from) and the others " +
+                                "(expenses, income…) in Account 1.",
+                        prefillSlot.label,
+                        PrefillSlot.entries.map { it.label to it },
+                        onPrefillSlot,
+                    )
 
                     Heading("Suggestions")
                     PageLink(

@@ -1,5 +1,7 @@
 package app.ledgedroid.ui
 
+import app.ledgedroid.core.PrefillSlot
+import app.ledgedroid.core.AccountPrefill
 import app.ledgedroid.core.LookupTable
 import kotlinx.coroutines.flow.first
 import app.ledgedroid.core.UndoHistory
@@ -316,7 +318,12 @@ sealed interface Screen {
     data class Add(val editTemplateId: String? = null, val editing: TransactionLocation? = null) : Screen
 
     /** Adding a transaction one prompt at a time (Settings › Quick add), starting with templateId if set. */
-    data class QuickAdd(val templateId: String? = null, val shared: SharedEntry? = null) : Screen
+    data class QuickAdd(
+        val templateId: String? = null,
+        val shared: SharedEntry? = null,
+        /** Adding from an account's page: the account, and 0 for Account 1 or 1 for Account 2. */
+        val prefill: Pair<String, Int>? = null,
+    ) : Screen
 
     /** Journal health, like hledger check. */
     data object Health : Screen
@@ -928,6 +935,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Open the add form, empty or filled from a template, dated today. */
     fun startAdd(templateId: String? = null) {
+        accountPrefill = null
         if (source is Source.None) {
             _message.value = NO_JOURNAL
             return
@@ -939,6 +947,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Open the add form with a copy of [t], dated today. */
     fun startAddFrom(t: Transaction) {
+        accountPrefill = null
         val styles = (_load.value as? LoadState.Loaded)?.journal?.styles ?: return
         _draft.value = Entry.fromTransaction(t, styles, LocalDate.now())
         openForm(Screen.Add())
@@ -950,6 +959,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Open the form to change [t] in the journal. */
     fun startEdit(t: Transaction) {
+        accountPrefill = null
         val styles = (_load.value as? LoadState.Loaded)?.journal?.styles ?: return
         val at = locate(t) ?: return
         _draft.value = Entry.fromTransaction(t, styles, t.date, keepComments = true)
@@ -998,6 +1008,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Open the form to edit a template, or to create one if [id] is null. */
     fun editTemplate(id: String?) {
+        accountPrefill = null
         val template = id?.let { i -> _templates.value.firstOrNull { it.id == i } }
         _draft.value = template?.draft ?: blankDraft()
         _templateName.value = template?.name ?: ""
@@ -1016,6 +1027,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
      * template [templateId] already chosen if set.
      */
     fun startQuickAdd(templateId: String? = null) {
+        accountPrefill = null
         if (source is Source.None) {
             _message.value = NO_JOURNAL
             return
@@ -1069,7 +1081,45 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun blankDraft(): TransactionDraft {
         val commodity = suggestions.value?.defaultCommodity ?: ""
-        return TransactionDraft(LocalDate.now(), postings = List(2) { DraftPosting(commodity = commodity) })
+        val blank = TransactionDraft(LocalDate.now(), postings = List(2) { DraftPosting(commodity = commodity) })
+        // Adding from an account's page: that account in its place (again after Add, next).
+        return accountPrefill?.let { (account, slot) -> AccountPrefill.into(blank, account, slot) } ?: blank
+    }
+
+    /** Adding from an account's page: the account, and where it goes (0 Account 1, 1 Account 2); null otherwise. */
+    private var accountPrefill: Pair<String, Int>? = null
+
+    /** Add from an account's page (+, or its long-press menu): quick add or the form, with the account put in. */
+    fun startAddWithAccount(account: String) {
+        if (source is Source.None) {
+            _message.value = NO_JOURNAL
+            return
+        }
+        val journal = (_load.value as? LoadState.Loaded)?.journal
+        val prefill = account to AccountPrefill.slot(journal, account, _prefillSlot.value)
+        accountPrefill = prefill
+        _draft.value = blankDraft()
+        openForm(if (_quickAddDefault.value) Screen.QuickAdd(prefill = prefill) else Screen.Add())
+    }
+
+    /** Adding from account pages (Settings › Adding transactions): + on an account's page, and in its long-press menu. Off unless turned on. */
+    private val _addFromAccount = MutableStateFlow(prefs.getBoolean(KEY_ADD_FROM_ACCOUNT, false))
+    val addFromAccount: StateFlow<Boolean> = _addFromAccount.asStateFlow()
+
+    fun setAddFromAccount(on: Boolean) {
+        _addFromAccount.value = on
+        prefs.edit().putBoolean(KEY_ADD_FROM_ACCOUNT, on).apply()
+    }
+
+    /** Where it puts the account: by its type, or always Account 1 or Account 2. */
+    private val _prefillSlot = MutableStateFlow(
+        PrefillSlot.entries.firstOrNull { it.name == prefs.getString(KEY_PREFILL_SLOT, null) } ?: PrefillSlot.AUTOMATIC
+    )
+    val prefillSlot: StateFlow<PrefillSlot> = _prefillSlot.asStateFlow()
+
+    fun setPrefillSlot(slot: PrefillSlot) {
+        _prefillSlot.value = slot
+        prefs.edit().putString(KEY_PREFILL_SLOT, slot.name).apply()
     }
 
     fun updateDraft(change: (TransactionDraft) -> TransactionDraft) {
@@ -1748,6 +1798,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Start quick add from shared text: what was picked out becomes its defaults. */
     fun startShared(text: String) {
+        accountPrefill = null
         if (source is Source.None) {
             _message.value = NO_JOURNAL
             return
@@ -2234,6 +2285,8 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_LANDING = "landingScreen"
         private const val KEY_BOTTOM_BAR = "bottomNavigationBar"
         private const val KEY_NOT_SUGGESTED = "accountsNotSuggested"
+        private const val KEY_ADD_FROM_ACCOUNT = "addFromAccountPages"
+        private const val KEY_PREFILL_SLOT = "addFromAccountSlot"
 
         /** The tab [screens] show, when they're just a tab's own screen; null when something's open on top. */
         fun tabOf(screens: List<Screen>): Tab? = when {

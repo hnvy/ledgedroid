@@ -1,5 +1,7 @@
 package app.ledgedroid.ui
 
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,9 +57,16 @@ fun RegisterScreen(
     onOpenTransaction: (Int) -> Unit,
     onSign: (AmountSign) -> Unit,
     onFilter: (RegisterFilter) -> Unit,
+    /** Add a transaction with this account (Settings › Adding transactions › Add from account pages); null for no +. */
+    onAdd: (() -> Unit)? = null,
 ) {
     val lc = LocalLedgerColors.current
     Scaffold(
+        floatingActionButton = {
+            if (onAdd != null) FloatingActionButton(onClick = onAdd) {
+                Icon(Icons.Default.Add, contentDescription = "Add a transaction with ${target.account}")
+            }
+        },
         topBar = {
             TopAppBar(
                 navigationIcon = {

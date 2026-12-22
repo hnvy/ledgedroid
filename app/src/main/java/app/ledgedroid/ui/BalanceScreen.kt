@@ -143,6 +143,8 @@ fun BalanceScreen(
     /** Accounts not suggested when adding, and switching one (from an account's long-press menu). */
     notSuggested: Set<String> = emptySet(),
     onToggleSuggested: (String) -> Unit = {},
+    /** Add a transaction with an account (from its long-press menu); null when that's off. */
+    onAddWithAccount: ((String) -> Unit)? = null,
     /** What Undo and Redo would do, for the menu. */
     undoUi: LedgerViewModel.UndoUi = LedgerViewModel.UndoUi(),
     onUndo: () -> Unit = {},
@@ -481,6 +483,8 @@ fun BalanceScreen(
             // Directly not suggested, or under one that isn't: the item undoes it only for the account itself.
             suggested = if (account == UNBUDGETED || account.startsWith("$UNBUDGETED:")) null else account !in notSuggested,
             onToggleSuggested = { actionsFor = null; onToggleSuggested(account) },
+            onAddWith = onAddWithAccount?.takeIf { account != UNBUDGETED && !account.startsWith("$UNBUDGETED:") }
+                ?.let { add -> { actionsFor = null; add(account) } },
         )
     }
     editingColor?.let { name ->
