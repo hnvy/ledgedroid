@@ -1,0 +1,3 @@
+- APK no longer includes the encrypted dependency list added by the Android build tools
+- Added the app description and screenshots for F-Droid
+- Added fastlane
