@@ -93,6 +93,14 @@ fun SettingsScreen(
     onQuickAdd: (Boolean) -> Unit,
     quickAddDefault: Boolean,
     onQuickAddDefault: (Boolean) -> Unit,
+    /** The calculator row above the keyboard for amounts, and quick add's ± button. */
+    calculatorRow: Boolean = false,
+    onCalculatorRow: (Boolean) -> Unit = {},
+    quickAddSign: Boolean = false,
+    onQuickAddSign: (Boolean) -> Unit = {},
+    /** Warn about Syncthing conflict copies (needs the included files folder to see them). */
+    syncConflictsOn: Boolean = true,
+    onSyncConflictsOn: (Boolean) -> Unit = {},
     /** Adding from account pages: on or off, and where it puts the account. */
     addFromAccount: Boolean = false,
     onAddFromAccount: (Boolean) -> Unit = {},
@@ -275,6 +283,20 @@ fun SettingsScreen(
                         }
                     }
 
+                    Heading("Amounts")
+                    ToggleRow(
+                        "Calculator row",
+                        "While you type an amount, a row of − + × ÷ ( ) and the decimal mark just above the keyboard, for sums and minus signs.",
+                        calculatorRow,
+                        onCalculatorRow,
+                    )
+                    ToggleRow(
+                        "Sign button in quick add",
+                        "A ± next to quick add's amounts turns the sign round, of a whole sum too. (The form's amounts always have one.)",
+                        quickAddSign,
+                        onQuickAddSign,
+                    )
+
                     Heading("From an account")
                     ToggleRow(
                         "Add from account pages",
@@ -400,6 +422,18 @@ fun SettingsScreen(
                     IncludedFilesSection(includeFolder, journal?.includedFiles.orEmpty(),
                         journal?.warnings?.any { it.message.contains("include directive") } == true || journal?.includedFiles?.isNotEmpty() == true,
                         onChooseIncludeFolder, onForgetIncludeFolder)
+
+                    ToggleRow(
+                        "Warn about Syncthing conflicts",
+                        if (!syncConflictsOn) "Off: conflict copies Syncthing makes when the journal is changed on two devices before syncing aren't " +
+                                "pointed out, and Accounts doesn't say when the file was last updated."
+                        else if (includeFolder == null) "Accounts says when the file was last updated. To see conflict copies next to it, it needs the " +
+                                "journal's folder, chosen above."
+                        else "When Syncthing has saved a conflict copy next to the journal or an included file, a bar on Accounts says so, " +
+                                "with what to do; it also says when the file was last updated. Only file names and times are read.",
+                        syncConflictsOn,
+                        onSyncConflictsOn,
+                    )
 
                     Heading("Backups")
                     Text(

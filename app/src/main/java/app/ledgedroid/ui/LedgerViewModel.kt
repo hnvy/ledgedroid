@@ -1,5 +1,6 @@
 package app.ledgedroid.ui
 
+import app.ledgedroid.core.TransactionPage
 import app.ledgedroid.core.PrefillSlot
 import app.ledgedroid.core.AccountPrefill
 import app.ledgedroid.core.LookupTable
@@ -1102,6 +1103,24 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         openForm(if (_quickAddDefault.value) Screen.QuickAdd(prefill = prefill) else Screen.Add())
     }
 
+    /** The calculator row above the keyboard while typing an amount (Settings › Adding transactions). Off unless turned on. */
+    private val _calculatorRow = MutableStateFlow(prefs.getBoolean(KEY_CALCULATOR_ROW, false))
+    val calculatorRow: StateFlow<Boolean> = _calculatorRow.asStateFlow()
+
+    fun setCalculatorRow(on: Boolean) {
+        _calculatorRow.value = on
+        prefs.edit().putBoolean(KEY_CALCULATOR_ROW, on).apply()
+    }
+
+    /** Quick add's ± button at amount prompts. Off unless turned on. */
+    private val _quickAddSign = MutableStateFlow(prefs.getBoolean(KEY_QUICK_ADD_SIGN, false))
+    val quickAddSign: StateFlow<Boolean> = _quickAddSign.asStateFlow()
+
+    fun setQuickAddSign(on: Boolean) {
+        _quickAddSign.value = on
+        prefs.edit().putBoolean(KEY_QUICK_ADD_SIGN, on).apply()
+    }
+
     /** Adding from account pages (Settings › Adding transactions): + on an account's page, and in its long-press menu. Off unless turned on. */
     private val _addFromAccount = MutableStateFlow(prefs.getBoolean(KEY_ADD_FROM_ACCOUNT, false))
     val addFromAccount: StateFlow<Boolean> = _addFromAccount.asStateFlow()
@@ -1438,6 +1457,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         // a transaction still finds it as it is in the file, and the screens say what's waiting.
         if (light(LightPart.MANUAL_REFRESH)) {
             _stale.value = true
+            checkSyncConflicts() // the file has just changed: when it was updated
             return
         }
         loadJob?.cancel()
@@ -1645,6 +1665,8 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         /** The journal the items come from: when it changes, they're loaded again. */
         val journal: Journal? = null,
         val scroll: Int = 0,
+        /** After going to a date: its place in [items], to scroll to once (see [allTxJumped]). */
+        val jumpTo: Int? = null,
     )
 
     private val _allTx = MutableStateFlow(AllTransactionsUi(pageSize = savedPageSize()))
@@ -1716,6 +1738,27 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** Go to [date]: load as far as it (what's loaded already stays) and scroll there. */
+    fun jumpAllTx(date: LocalDate) {
+        val ui = _allTx.value
+        val list = allTxList
+        val match = allTxMatch
+        if (ui.loading || list.isEmpty()) return
+        allTxJob = viewModelScope.launch {
+            _allTx.update { it.copy(loading = true) }
+            val result: Pair<TransactionPage, Int>? = withContext(Dispatchers.Default) {
+                TransactionPages.jump(list, match, ui.order, date, ui.pageSize, atLeast = ui.items.size)
+            }
+            _allTx.update {
+                if (result == null) it.copy(loading = false)
+                else it.copy(items = result.first.transactions, next = result.first.next, jumpTo = result.second, loading = false)
+            }
+        }
+    }
+
+    /** The list has scrolled to the date. */
+    fun allTxJumped() = _allTx.update { it.copy(jumpTo = null) }
 
     /** The next page, carrying on from where the last stopped. */
     fun loadMoreTx() {
@@ -2179,6 +2222,66 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
         name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default
 
+    // ------------------------------------------------------------------ Syncthing conflicts
+
+    /** Warn about Syncthing conflict copies of the journal and its included files (Settings › Files & backups). On unless turned off. */
+    private val _syncConflictsOn = MutableStateFlow(prefs.getBoolean(KEY_SYNC_CONFLICTS, true))
+    val syncConflictsOn: StateFlow<Boolean> = _syncConflictsOn.asStateFlow()
+
+    /** The conflict copies found next to the journal and its included files, by path from the journal's folder. */
+    private val _syncConflicts = MutableStateFlow<List<String>>(emptyList())
+    val syncConflicts: StateFlow<List<String>> = _syncConflicts.asStateFlow()
+
+    fun setSyncConflictsOn(on: Boolean) {
+        _syncConflictsOn.value = on
+        prefs.edit().putBoolean(KEY_SYNC_CONFLICTS, on).apply()
+        if (on) checkSyncConflicts() else {
+            _syncConflicts.value = emptyList()
+            _fileUpdated.value = null
+        }
+    }
+
+    /**
+     * When the journal file was last changed, here or on another device (milliseconds), for "Updated 3 min ago"
+     * under the title. Goes with the Syncthing setting: null while that's off, or if Android can't say.
+     */
+    private val _fileUpdated = MutableStateFlow<Long?>(null)
+    val fileUpdated: StateFlow<Long?> = _fileUpdated.asStateFlow()
+
+    private fun lastModified(file: Uri): Long? = runCatching {
+        val column = android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED
+        getApplication<Application>().contentResolver.query(file, arrayOf(column), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+        }
+    }.getOrNull()?.takeIf { it > 0 }
+
+    /** Look for conflict copies (only names are read), through the folder chosen for included files. */
+    private fun checkSyncConflicts() {
+        val loaded = _load.value as? LoadState.Loaded ?: return
+        val file = (source as? Source.File)?.uri ?: return
+        if (!_syncConflictsOn.value) return
+        viewModelScope.launch {
+            _fileUpdated.value = withContext(Dispatchers.IO) { lastModified(file) }
+            val found: List<String> = withContext(Dispatchers.IO) {
+                IncludeFolder.conflicts(getApplication(), file, loaded.journal.includedFiles)
+            }
+            _syncConflicts.value = found
+        }
+    }
+
+    init {
+        // After each read of the journal (opening, ↻, coming back, a change made here).
+        viewModelScope.launch {
+            _load.collect {
+                if (it is LoadState.Loaded) checkSyncConflicts()
+                else if (it !is LoadState.Loading) {
+                    _syncConflicts.value = emptyList()
+                    _fileUpdated.value = null
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ accounts not suggested
 
     fun setNotSuggested(accounts: Set<String>) {
@@ -2285,6 +2388,9 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_LANDING = "landingScreen"
         private const val KEY_BOTTOM_BAR = "bottomNavigationBar"
         private const val KEY_NOT_SUGGESTED = "accountsNotSuggested"
+        private const val KEY_SYNC_CONFLICTS = "warnSyncConflicts"
+        private const val KEY_CALCULATOR_ROW = "calculatorRow"
+        private const val KEY_QUICK_ADD_SIGN = "quickAddSignButton"
         private const val KEY_ADD_FROM_ACCOUNT = "addFromAccountPages"
         private const val KEY_PREFILL_SLOT = "addFromAccountSlot"
 

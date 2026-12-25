@@ -135,6 +135,11 @@ fun LedgerApp(vm: LedgerViewModel) {
     val notSuggested by vm.notSuggested.collectAsStateWithLifecycle()
     val nicknames by vm.nicknames.collectAsStateWithLifecycle()
     val addFromAccount by vm.addFromAccount.collectAsStateWithLifecycle()
+    val syncConflictsOn by vm.syncConflictsOn.collectAsStateWithLifecycle()
+    val syncConflicts by vm.syncConflicts.collectAsStateWithLifecycle()
+    val fileUpdated by vm.fileUpdated.collectAsStateWithLifecycle()
+    val calculatorRow by vm.calculatorRow.collectAsStateWithLifecycle()
+    val quickAddSign by vm.quickAddSign.collectAsStateWithLifecycle()
     // Adding from account pages, when it's turned on: + on the page, and the tree's long-press item.
     fun addWith(account: String): (() -> Unit)? = if (addFromAccount) ({ vm.startAddWithAccount(account) }) else null
     val prefillSlot by vm.prefillSlot.collectAsStateWithLifecycle()
@@ -242,6 +247,8 @@ fun LedgerApp(vm: LedgerViewModel) {
                     onRename = { renaming = it },
                     undoUi = undoUi,
                     stale = stale,
+                    syncConflicts = syncConflicts,
+                    fileUpdated = fileUpdated,
                     bottomBar = tab != null,
                     notSuggested = notSuggested,
                     onToggleSuggested = vm::toggleSuggested,
@@ -304,6 +311,8 @@ fun LedgerApp(vm: LedgerViewModel) {
                     onOrder = vm::setAllTxOrder,
                     onPageSize = vm::setAllTxPageSize,
                     onLoadMore = vm::loadMoreTx,
+                    onJump = vm::jumpAllTx,
+                    onJumped = { vm.allTxJumped() },
                     onRefresh = { keep -> vm.refreshAllTx(keep) },
                     onScroll = vm::saveAllTxScroll,
                     onOpenTransaction = { vm.push(Screen.TransactionDetail(it)) },
@@ -452,6 +461,12 @@ fun LedgerApp(vm: LedgerViewModel) {
                     onNickname = vm::setNickname,
                     addFromAccount = addFromAccount,
                     onAddFromAccount = vm::setAddFromAccount,
+                    syncConflictsOn = syncConflictsOn,
+                    onSyncConflictsOn = vm::setSyncConflictsOn,
+                    calculatorRow = calculatorRow,
+                    onCalculatorRow = vm::setCalculatorRow,
+                    quickAddSign = quickAddSign,
+                    onQuickAddSign = vm::setQuickAddSign,
                     prefillSlot = prefillSlot,
                     onPrefillSlot = vm::setPrefillSlot,
                     onAbout = { vm.push(Screen.About) },
@@ -534,6 +549,7 @@ fun LedgerApp(vm: LedgerViewModel) {
                         similarTo = vm::similarTo,
                         fuzzy = intelligentFuzzy && !lightIntelligent,
                         lightweight = lightForm,
+                        calculatorRow = calculatorRow,
                         onSaveTemplate = vm::saveTemplate,
                         onClose = vm::back,
                     )
@@ -578,6 +594,8 @@ fun LedgerApp(vm: LedgerViewModel) {
                         followedAmountsAsHints = followedAmountsAsHints,
                         padDecimals = amountLayout.padDecimals,
                         enterTakesOnly = quickAddEnterTakesOnly,
+                        calculatorRow = calculatorRow,
+                        signButton = quickAddSign,
                         onSave = vm::saveQuick,
                         onToForm = vm::quickToForm,
                         onClose = vm::back,

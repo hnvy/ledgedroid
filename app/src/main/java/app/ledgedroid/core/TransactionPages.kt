@@ -47,4 +47,47 @@ object TransactionPages {
         if (match != null) while (i < list.size && !match(list[i])) i++
         return TransactionPage(out, if (i < list.size) i else null)
     }
+
+    /**
+     * Go to [date]: everything from the start to the first match on that date and [count] from there (at least
+     * [atLeast] in all, so nothing already loaded goes), and that match's place among them. Without one on the
+     * date, the next in the list's [order]; past the end, the last. Null if nothing matches at all.
+     */
+    fun jump(
+        list: List<Transaction>,
+        match: ((Transaction) -> Boolean)?,
+        order: TransactionOrder,
+        date: java.time.LocalDate,
+        count: Int,
+        atLeast: Int = 0,
+    ): Pair<TransactionPage, Int>? {
+        val reached: (Transaction) -> Boolean = when (order) {
+            TransactionOrder.NEWEST -> { t -> !t.date.isAfter(date) }
+            TransactionOrder.OLDEST -> { t -> !t.date.isBefore(date) }
+            // Not in date order: one on the date itself if there is one, else the first after it.
+            TransactionOrder.FILE ->
+                if (list.any { it.date == date && (match == null || match(it)) }) { t -> t.date == date } else { t -> !t.date.isBefore(date) }
+        }
+        var place = 0
+        var found = false
+        for (t in list) {
+            if (match != null && !match(t)) continue
+            if (reached(t)) { found = true; break }
+            place++
+        }
+        if (!found) place-- // past the end: the last match
+        if (place < 0) return null
+        return page(list, match, 0, maxOf(place + count, atLeast)) to place
+    }
+
+    /** [transactions], in the order listed, in runs of the same month, for the headings. */
+    fun byMonth(transactions: List<Transaction>): List<Pair<java.time.YearMonth, List<Transaction>>> {
+        val out = ArrayList<Pair<java.time.YearMonth, MutableList<Transaction>>>()
+        for (t in transactions) {
+            val m = java.time.YearMonth.from(t.date)
+            if (out.lastOrNull()?.first != m) out.add(m to ArrayList())
+            out.last().second.add(t)
+        }
+        return out
+    }
 }

@@ -1,5 +1,8 @@
 package app.ledgedroid.ui
 
+import app.ledgedroid.core.AmountKeys
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import app.ledgedroid.core.AccountPrefill
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.layout.PaddingValues
@@ -162,6 +165,8 @@ fun AddScreen(
     fuzzy: Boolean = true,
     /** Lightweight mode: no live preview (a button shows it) and no scrolling fields to the top. */
     lightweight: Boolean = false,
+    /** The calculator row above the keyboard while an amount is being typed. */
+    calculatorRow: Boolean = false,
     onSaveTemplate: (String) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -176,6 +181,10 @@ fun AddScreen(
     var filledFrom: Transaction? by remember { mutableStateOf<Transaction?>(null) }
     var previewOpen: Boolean by remember { mutableStateOf(false) }
     var codeOpen: Boolean by remember { mutableStateOf(false) }
+    // The amount box being typed in (its posting) and its text with the cursor, for the calculator row's keys.
+    var amountEdit: Pair<Int, TextFieldValue>? by remember { mutableStateOf<Pair<Int, TextFieldValue>?>(null) }
+    val amountPosting: DraftPosting? = amountEdit?.let { draft.postings.getOrNull(it.first) }
+    val showCalculator: Boolean = calculatorRow && amountPosting != null
     var choosingLayout by remember { mutableStateOf(false) }
     val initial = remember { draft }
     // A hidden field shows while it has something in it, and then stays for as long as the form is open,
@@ -284,17 +293,17 @@ fun AddScreen(
                 saving = saveState == SaveState.Saving,
                 enabled = if (templateMode) templateName.isNotBlank() else true,
                 onSave = save,
+                raised = showCalculator,
             )
         },
     ) { padding ->
         // Lightweight mode: fields don't report where they are, which is work on every layout.
         CompositionLocalProvider(LocalFieldTracker provides tracker.takeUnless { lightweight }) {
+        Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
         Column(
             Modifier
-                .padding(padding)
-                .consumeWindowInsets(padding)
-                .imePadding()
-                .fillMaxSize()
+                .weight(1f)
+                .fillMaxWidth()
                 .verticalScroll(scroll)
                 .onGloballyPositioned { tracker.content = it }
                 .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -394,6 +403,8 @@ fun AddScreen(
                     fuzzy = fuzzy,
                     focused = focused,
                     onFocus = { focused = it },
+                    amountValue = amountEdit?.takeIf { it.first == i }?.second,
+                    onAmountValue = { v -> if (v != null) amountEdit = i to v else if (amountEdit?.first == i) amountEdit = null },
                     canRemove = draft.postings.size > 2,
                     onChange = { np ->
                         onChange { d ->
@@ -435,6 +446,20 @@ fun AddScreen(
             // Room below: clear of the round buttons, and while typing enough to scroll the last fields to
             // the top with their suggestions under them.
             Spacer(Modifier.height(if (imeVisible) (LocalConfiguration.current.screenHeightDp * 0.5f).dp else 160.dp))
+        }
+        // Just above the keyboard, while an amount is being typed.
+        if (showCalculator) CalculatorRow(
+            decimalMark = styles.styleFor(amountPosting?.commodity.orEmpty().trim()).decimalMark,
+            onKey = { key ->
+                val edit: Pair<Int, TextFieldValue>? = amountEdit
+                val posting: DraftPosting? = edit?.let { draft.postings.getOrNull(it.first) }
+                if (edit != null && posting != null) {
+                    val next = withKey(amountFieldValue(edit.second, posting.amount), key)
+                    amountEdit = edit.first to next
+                    onChange { d -> d.copy(postings = d.postings.toMutableList().also { it[edit.first] = it[edit.first].copy(amount = next.text) }) }
+                }
+            },
+        )
         }
         }
     }
@@ -546,6 +571,9 @@ private fun PostingRow(
     fuzzy: Boolean,
     focused: String?,
     onFocus: (String?) -> Unit,
+    /** The amount box's text and cursor while it's being typed in, else null; and keeping them up to date. */
+    amountValue: TextFieldValue?,
+    onAmountValue: (TextFieldValue?) -> Unit,
     canRemove: Boolean,
     onChange: (DraftPosting) -> Unit,
     onRemove: () -> Unit,
@@ -590,8 +618,11 @@ private fun PostingRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedTextField(
-                    value = posting.amount,
-                    onValueChange = { onChange(posting.copy(amount = it)) },
+                    value = amountFieldValue(amountValue, posting.amount),
+                    onValueChange = { v ->
+                        onAmountValue(v)
+                        if (v.text != posting.amount) onChange(posting.copy(amount = v.text))
+                    },
                     label = { Text("Amount") },
                     placeholder = {
                         Text(if (inferred) styles.format(check.inferred) else "Leave empty to calculate", maxLines = 1)
@@ -609,14 +640,17 @@ private fun PostingRow(
                     singleLine = true,
                     textStyle = NumberStyle,
                     trailingIcon = {
-                        TextButton(onClick = { onChange(posting.copy(amount = flipSign(posting.amount))) }) {
+                        TextButton(onClick = { onChange(posting.copy(amount = AmountKeys.flip(posting.amount))) }) {
                             Text("±", style = MaterialTheme.typography.titleMedium)
                         }
                     },
                     // The phone keyboard has + * ( ) as well as digits, for sums like 12.50+3.20; the decimal
                     // keyboard has no + on many phones.
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).onFocusChanged { s ->
+                        if (!s.isFocused) onAmountValue(null)
+                        else if (amountValue == null) onAmountValue(amountFieldValue(null, posting.amount))
+                    },
                 )
                 if (showCurrency) AutoField(
                     key = "commodity$index",
@@ -718,15 +752,9 @@ private fun PostingExtraField(
     )
 }
 
-/** "4.50" ↔ "-4.50". */
-private fun flipSign(amount: String): String {
-    val t = amount.trim()
-    return when {
-        t.startsWith("-") || t.startsWith("\u2212") -> t.substring(1)
-        t.startsWith("+") -> "-" + t.substring(1)
-        else -> "-$t"
-    }
-}
+/** An amount box's value: [value] while it's what's typed in it, else [amount] with the cursor at its end. */
+private fun amountFieldValue(value: TextFieldValue?, amount: String): TextFieldValue =
+    if (value != null && value.text == amount) value else TextFieldValue(amount, TextRange(amount.length))
 
 /**
  * A small box to fill the form from a template by typing part of its name (or payee): matching templates
@@ -942,9 +970,11 @@ private fun SaveButtons(
     saving: Boolean,
     enabled: Boolean,
     onSave: (Boolean) -> Unit,
+    /** Clear of the calculator row, while it's shown. */
+    raised: Boolean = false,
 ) {
     Column(
-        Modifier.imePadding(),
+        Modifier.imePadding().padding(bottom = if (raised) CALCULATOR_ROW_HEIGHT else 0.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

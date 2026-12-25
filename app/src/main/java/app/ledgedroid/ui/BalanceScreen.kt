@@ -1,5 +1,8 @@
 package app.ledgedroid.ui
 
+import app.ledgedroid.core.agoText
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.produceState
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -143,6 +146,10 @@ fun BalanceScreen(
     /** Accounts not suggested when adding, and switching one (from an account's long-press menu). */
     notSuggested: Set<String> = emptySet(),
     onToggleSuggested: (String) -> Unit = {},
+    /** When the journal file was last changed (milliseconds), to show under the title; null to leave it out. */
+    fileUpdated: Long? = null,
+    /** Syncthing conflict copies of the journal or its included files, to warn about. */
+    syncConflicts: List<String> = emptyList(),
     /** Add a transaction with an account (from its long-press menu); null when that's off. */
     onAddWithAccount: ((String) -> Unit)? = null,
     /** What Undo and Redo would do, for the menu. */
@@ -230,10 +237,12 @@ fun BalanceScreen(
                     Column {
                         Text(
                             title,
-                            style = MaterialTheme.typography.titleLarge,
+                            // A little smaller when there are two lines under it, so all three fit the bar.
+                            style = if (fileUpdated != null && subtitle.isNotEmpty()) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (fileUpdated != null) UpdatedAgo(fileUpdated)
                         if (subtitle.isNotEmpty()) {
                             Text(
                                 subtitle,
@@ -414,6 +423,13 @@ fun BalanceScreen(
                     if (warnings.isNotEmpty()) WarningBar(warnings) { showWarnings = true }
                     // Lightweight mode: a change made here isn't shown until ↻.
                     if (stale) StaleBar(onReload)
+                    // Syncthing conflict copies: dismissed until the set of them changes.
+                    var conflictsDismissed: List<String>? by remember { mutableStateOf<List<String>?>(null) }
+                    var conflictsHelp: Boolean by remember { mutableStateOf(false) }
+                    if (syncConflicts.isNotEmpty() && conflictsDismissed != syncConflicts) {
+                        SyncConflictBar(syncConflicts, onHelp = { conflictsHelp = true }, onDismiss = { conflictsDismissed = syncConflicts })
+                    }
+                    if (conflictsHelp) SyncConflictDialog(syncConflicts) { conflictsHelp = false }
                     // The balance sheet and income statement leave out accounts without a type; say so.
                     val untyped = remember(load.journal) {
                         BranchColors.topLevels(load.journal).filter { load.journal.accountType(it) == null }
@@ -1453,6 +1469,77 @@ private fun UntypedBar(accounts: List<String>, onSetTypes: () -> Unit) {
             color = lc.mutedInk,
         )
     }
+}
+
+/** "Updated 3 min ago", from when the journal file was last changed, kept current while it's shown. */
+@Composable
+private fun UpdatedAgo(at: Long) {
+    val now: Long by produceState(System.currentTimeMillis(), at) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(30_000)
+        }
+    }
+    Text(
+        "Updated ${agoText(at, now)}",
+        style = MaterialTheme.typography.labelSmall,
+        color = LocalLedgerColors.current.mutedInk,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** A Syncthing conflict copy is next to the journal (or an included file): what to do, or dismiss. */
+@Composable
+private fun SyncConflictBar(files: List<String>, onHelp: () -> Unit, onDismiss: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onHelp).padding(start = 20.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Default.Warning, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (files.size == 1) "Syncthing conflict copy: ${files.single()}" else "${files.size} Syncthing conflict copies",
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onHelp) { Text("What to do") }
+        IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Dismiss") }
+    }
+}
+
+/** What a Syncthing conflict copy is and how to resolve it; the files found. */
+@Composable
+private fun SyncConflictDialog(files: List<String>, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Syncthing conflict") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "The journal was changed on two devices before they synced. Syncthing kept one version as the file and saved " +
+                            "the other next to it; Ledgedroid shows only the file, so what's in the copy isn't shown.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                files.forEach { Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
+                Text(
+                    "To resolve it, on a computer: compare the copy with the file (diff -u, or a merge tool), copy any transactions " +
+                            "missing from the file into it, then delete the copy. hledger check, or Journal health here, and balance " +
+                            "assertions will catch anything missed. Ledgedroid doesn't change either file.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    "To avoid them: let Syncthing finish before editing, add on the phone and restructure on one device, and " +
+                            "don't include files with a wildcard that also matches the copies (include *.journal).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LocalLedgerColors.current.mutedInk,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("OK") } },
+    )
 }
 
 /** Lightweight mode: the journal changed in the app and isn't read again by itself: Refresh reads it. */

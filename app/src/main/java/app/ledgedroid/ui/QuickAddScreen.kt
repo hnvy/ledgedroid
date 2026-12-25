@@ -1,5 +1,6 @@
 package app.ledgedroid.ui
 
+import app.ledgedroid.core.AmountKeys
 import app.ledgedroid.core.Transaction
 import app.ledgedroid.core.Journal
 import androidx.compose.foundation.clickable
@@ -119,6 +120,9 @@ fun QuickAddScreen(
     padDecimals: Boolean = true,
     /** Enter takes the only suggestion left, at the payee and account prompts. */
     enterTakesOnly: Boolean = false,
+    /** At an amount prompt: the calculator row above the keyboard, and ± to turn the amount's sign round. */
+    calculatorRow: Boolean = false,
+    signButton: Boolean = false,
     sharedText: String? = null,
     onSave: (TransactionDraft, Boolean) -> Unit,
     onToForm: (TransactionDraft) -> Unit,
@@ -160,6 +164,14 @@ fun QuickAddScreen(
 
     fun setText(t: String) {
         field = TextFieldValue(t, TextRange(t.length))
+    }
+
+    /** Text put in by a button (± or the calculator row), as if it had been typed. */
+    fun typedByButton(v: TextFieldValue) {
+        field = v
+        stem = v.text
+        cycle = -1
+        problem = null
     }
 
     fun go(next: QuickAddState) {
@@ -414,6 +426,17 @@ fun QuickAddScreen(
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        // The amount's sign: of what's typed, or with nothing typed, of the default.
+                        if (signButton && state.step is QuickStep.Amount) {
+                            TextButton(
+                                onClick = {
+                                    val typed: String = field.text
+                                    val t: String = AmountKeys.flip(if (typed.isBlank()) prompt.default.orEmpty() else typed)
+                                    typedByButton(TextFieldValue(t, TextRange(t.length)))
+                                },
+                                enabled = !saving,
+                            ) { Text("±", style = MaterialTheme.typography.titleLarge) }
+                        }
                         OutlinedTextField(
                             value = field,
                             onValueChange = { v ->
@@ -484,6 +507,11 @@ fun QuickAddScreen(
                     }
                 }
             }
+            // Just above the keyboard, at an amount prompt.
+            if (calculatorRow && state.step is QuickStep.Amount) CalculatorRow(
+                decimalMark = styles.styleFor(suggestions?.defaultCommodity.orEmpty()).decimalMark,
+                onKey = { key -> if (!saving) typedByButton(withKey(field, key)) },
+            )
         }
     }
 }

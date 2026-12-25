@@ -1,5 +1,26 @@
 package app.ledgedroid.ui
 
+import java.time.format.DateTimeFormatter
+import java.time.YearMonth
+import java.time.LocalDate
+import app.ledgedroid.core.TransactionPages
+import app.ledgedroid.core.Transaction
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -40,6 +61,7 @@ import app.ledgedroid.core.TransactionOrder
  * the next. Each page carries on where the last stopped, so nothing is gone through twice, and only what
  * has been loaded is kept.
  */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun AllTransactionsScreen(
     journal: Journal?,
@@ -52,6 +74,9 @@ fun AllTransactionsScreen(
     onScroll: (Int) -> Unit,
     onOpenTransaction: (Int) -> Unit,
     onBack: () -> Unit,
+    /** Go to a date (from a month heading or the top bar's calendar), and that the list has scrolled there. */
+    onJump: (LocalDate) -> Unit = {},
+    onJumped: () -> Unit = {},
     /** Shown as a tab of the bottom navigation bar: no back arrow (Back goes to Accounts). */
     isTab: Boolean = false,
 ) {
@@ -64,7 +89,35 @@ fun AllTransactionsScreen(
         if (journal != null && ui.journal != null && journal !== ui.journal) onRefresh(ui.items.size)
     }
 
-    Scaffold(topBar = { LedgerTopBar("All transactions", onBack.takeUnless { isTab }, subtitle = if (ui.total > 0) "${ui.total} in the journal" else null) }) { padding ->
+    // The transactions in runs of the same month, each under a heading that stays at the top while it's passed.
+    val months: List<Pair<YearMonth, List<Transaction>>> = remember(ui.items) { TransactionPages.byMonth(ui.items) }
+    var picking: LocalDate? by remember { mutableStateOf<LocalDate?>(null) }
+    val headingPx: Int = with(LocalDensity.current) { MONTH_HEADING_HEIGHT.roundToPx() }
+    // Gone to a date: scroll to it, just under its month's heading. The controls come first, then the headings
+    // before it count too.
+    LaunchedEffect(ui.jumpTo, months) {
+        val to: Int = ui.jumpTo ?: return@LaunchedEffect
+        var before = 0
+        var headings = 0
+        for ((_, ts) in months) {
+            headings++
+            if (to < before + ts.size) break
+            before += ts.size
+        }
+        list.scrollToItem(1 + headings + to, -headingPx)
+        onJumped()
+    }
+
+    Scaffold(topBar = {
+        LedgerTopBar(
+            "All transactions", onBack.takeUnless { isTab }, subtitle = if (ui.total > 0) "${ui.total} in the journal" else null,
+            actions = {
+                if (ui.items.isNotEmpty()) IconButton(onClick = { picking = ui.items.first().date }) {
+                    Icon(Icons.Default.DateRange, contentDescription = "Go to a date")
+                }
+            },
+        )
+    }) { padding ->
         val styles = (journal ?: ui.journal)?.styles
         Column(Modifier.padding(padding).fillMaxSize()) {
             if (ui.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -114,7 +167,11 @@ fun AllTransactionsScreen(
                     }
                 }
                 if (styles != null) {
-                    items(ui.items, key = { "t:" + it.index }) { t -> TransactionRow(t, styles) { onOpenTransaction(t.index) } }
+                    months.forEach { (month, ts) ->
+                        // In file order a month can come round again: its first transaction tells them apart.
+                        stickyHeader(key = "m:" + ts.first().index) { MonthHeading(month) { picking = ts.first().date } }
+                        items(ts, key = { "t:" + it.index }) { t -> TransactionRow(t, styles) { onOpenTransaction(t.index) } }
+                    }
                 }
                 if (ui.next != null) {
                     item(key = "more") {
@@ -127,6 +184,37 @@ fun AllTransactionsScreen(
                     }
                 }
             }
+        }
+    }
+    picking?.let { from ->
+        val state = rememberDatePickerState(initialSelectedDateMillis = from.utcMillis())
+        DatePickerDialog(
+            onDismissRequest = { picking = null },
+            confirmButton = {
+                TextButton(onClick = {
+                    val day: Long? = state.selectedDateMillis
+                    if (day != null) onJump(day.utcDate())
+                    picking = null
+                }) { Text("Go") }
+            },
+            dismissButton = { TextButton(onClick = { picking = null }) { Text("Cancel") } },
+        ) { DatePicker(state = state) }
+    }
+}
+
+private val MONTH_HEADING_HEIGHT = 40.dp
+private val MONTH_YEAR = DateTimeFormatter.ofPattern("MMMM yyyy")
+
+/** A month's heading in the list: tap it to pick a day and go there. */
+@Composable
+private fun MonthHeading(month: YearMonth, onClick: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(
+            Modifier.fillMaxWidth().height(MONTH_HEADING_HEIGHT).clickable(onClickLabel = "Go to a date", onClick = onClick).padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(month.format(MONTH_YEAR), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Icon(Icons.Default.DateRange, contentDescription = null, tint = LocalLedgerColors.current.mutedInk, modifier = Modifier.size(18.dp))
         }
     }
 }

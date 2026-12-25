@@ -1,5 +1,6 @@
 package app.ledgedroid
 
+import app.ledgedroid.core.SyncConflicts
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -57,6 +58,31 @@ class IncludeFolder(private val context: Context, private val tree: Uri, private
         var common = 0
         while (common < base.size && common < parts.size - 1 && base[common] == parts[common]) common++
         return (List(base.size - common) { ".." } + parts.drop(common)).joinToString("/")
+    }
+
+    /**
+     * Syncthing conflict copies next to the main journal (when it's in the chosen folder) and next to each of
+     * [included] (names as include gives them, from the main journal's folder): their paths, the same way.
+     * Only names are read; nothing is opened or changed.
+     */
+    fun conflicts(included: List<String>): List<String> {
+        val files = ArrayList<List<String>>()
+        // The main journal, if Android says where it is in the chosen folder.
+        val mainId = mainFile?.let { runCatching { DocumentsContract.getDocumentId(it) }.getOrNull() }
+        if (mainId != null && mainId.startsWith("$rootId/")) {
+            normalise(mainId.removePrefix("$rootId/"))?.let { files.add(it) }
+        }
+        for (name in included) normalise(join(mainDir, name))?.let { files.add(it) }
+        val out = ArrayList<String>()
+        // Folder by folder: list each once.
+        for ((dir, inDir) in files.groupBy { it.dropLast(1) }) {
+            // The folder, part by part; gone (moved or not synced): nothing to look at there.
+            val dirId: String = dir.fold(rootId as String?) { id, p -> id?.let { cur -> list(cur).firstOrNull { it.isDir && it.name == p }?.id } }
+                ?: continue
+            val names = list(dirId).filter { !it.isDir }.map { it.name }
+            for (c in SyncConflicts.find(inDir.map { it.last() }, names)) out.add(relativeToMain(dir + c))
+        }
+        return out.sorted()
     }
 
     private fun globRegex(g: String) = Regex(buildString {
@@ -121,6 +147,13 @@ class IncludeFolder(private val context: Context, private val tree: Uri, private
                 runCatching { context.contentResolver.takePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             }
             prefs.edit().apply { if (tree == null) remove(KEY) else putString(KEY, tree.toString()) }.apply()
+        }
+
+        /** Syncthing conflict copies of [mainFile] and its [included] files, if a folder is chosen (none otherwise). */
+        fun conflicts(context: Context, mainFile: Uri?, included: List<String>): List<String> {
+            val tree: Uri = chosen(context) ?: return emptyList()
+            val found: List<String>? = runCatching { IncludeFolder(context, tree, mainFile).conflicts(included) }.getOrNull()
+            return found ?: emptyList()
         }
 
         /** The resolver for the chosen folder, or null if none is chosen. */
