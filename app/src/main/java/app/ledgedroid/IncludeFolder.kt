@@ -26,6 +26,12 @@ class IncludeFolder(private val context: Context, private val tree: Uri, private
 
     private val listings = HashMap<String, List<Entry>>()
 
+    /** Where each file found is, by the name it was given, for changing it. */
+    private val found = java.util.concurrent.ConcurrentHashMap<String, Uri>()
+
+    /** The included file [name]'s address, once it's been found by an include. */
+    fun uriOf(name: String): Uri? = found[name]
+
     override fun find(pattern: String, from: String?): List<IncludedFile> {
         if (pattern.startsWith("/") || pattern.startsWith("~") || Regex("^[A-Za-z]:[\\\\/]").containsMatchIn(pattern)) {
             throw IncludeException("a full path, which can't be followed on the phone; use a path from the journal's folder")
@@ -46,7 +52,9 @@ class IncludeFolder(private val context: Context, private val tree: Uri, private
             val uri = DocumentsContract.buildDocumentUriUsingTree(tree, e.id)
             val text = resolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
                 ?: throw IncludeException("${e.name} couldn't be opened")
-            IncludedFile(relativeToMain(dir + e.name), text)
+            val name = relativeToMain(dir + e.name)
+            found[name] = uri
+            IncludedFile(name, text)
         }
     }
 
@@ -144,9 +152,22 @@ class IncludeFolder(private val context: Context, private val tree: Uri, private
         fun choose(context: Context, tree: Uri?) {
             val prefs = context.getSharedPreferences("ledgedroid", Context.MODE_PRIVATE)
             if (tree != null) {
-                runCatching { context.contentResolver.takePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                val read = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                val write = android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                // Writing too, to change transactions in included files; if only reading is given, that still reads them.
+                val both = runCatching { context.contentResolver.takePersistableUriPermission(tree, read or write) }
+                if (both.isFailure) runCatching { context.contentResolver.takePersistableUriPermission(tree, read) }
             }
             prefs.edit().apply { if (tree == null) remove(KEY) else putString(KEY, tree.toString()) }.apply()
+        }
+
+        /**
+         * Whether files in the chosen folder can be changed. A folder chosen before Ledgedroid could change
+         * included files was kept for reading only: choosing it again gives both.
+         */
+        fun canWrite(context: Context): Boolean {
+            val tree: Uri = chosen(context) ?: return false
+            return context.contentResolver.persistedUriPermissions.any { it.uri == tree && it.isWritePermission }
         }
 
         /** Syncthing conflict copies of [mainFile] and its [included] files, if a folder is chosen (none otherwise). */
@@ -155,6 +176,9 @@ class IncludeFolder(private val context: Context, private val tree: Uri, private
             val found: List<String>? = runCatching { IncludeFolder(context, tree, mainFile).conflicts(included) }.getOrNull()
             return found ?: emptyList()
         }
+
+        /** The chosen folder, to read [mainFile]'s included files from, or null if none is chosen. */
+        fun open(context: Context, mainFile: Uri?): IncludeFolder? = chosen(context)?.let { IncludeFolder(context, it, mainFile) }
 
         /** The resolver for the chosen folder, or null if none is chosen. */
         fun resolver(context: Context, mainFile: Uri?): IncludeResolver? = chosen(context)?.let { IncludeFolder(context, it, mainFile) }

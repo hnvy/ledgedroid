@@ -548,7 +548,7 @@ fun ScheduleDialog(template: Template, onSave: (Schedule?) -> Unit, onDismiss: (
  * a title, what's chosen (in red when the journal includes files that aren't read), and the same button.
  */
 @Composable
-fun IncludedFilesSection(folder: String?, included: List<String>, mentionsIncludes: Boolean, onChoose: () -> Unit, onForget: () -> Unit) {
+fun IncludedFilesSection(folder: String?, writable: Boolean, included: List<String>, mentionsIncludes: Boolean, onChoose: () -> Unit, onForget: () -> Unit) {
     val lc = LocalLedgerColors.current
     val name = folder?.let { app.ledgedroid.IncludeFolder.name(android.net.Uri.parse(it)) }
     Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -565,13 +565,15 @@ fun IncludedFilesSection(folder: String?, included: List<String>, mentionsInclud
             color = if (name == null && mentionsIncludes) MaterialTheme.colorScheme.error else lc.mutedInk,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = onChoose) { Text(if (name == null) "Choose folder" else "Change folder") }
+            OutlinedButton(onClick = onChoose) { Text(if (name == null) "Choose folder" else if (!writable) "Choose it again" else "Change folder") }
             if (name != null) TextButton(onClick = onForget) { Text("Stop reading them") }
         }
         Text(
-            "Included files are read, not changed: edit their transactions where they are.",
+            if (name != null && !writable) "Only read so far: choose the folder again to let Ledgedroid change the transactions in these files too."
+            else "Transactions in included files can be edited, deleted and marked like any other. New ones go in the main journal, and " +
+                    "renaming accounts or payees only changes the main journal.",
             style = MaterialTheme.typography.bodySmall,
-            color = lc.mutedInk,
+            color = if (name != null && !writable) MaterialTheme.colorScheme.error else lc.mutedInk,
         )
     }
 }

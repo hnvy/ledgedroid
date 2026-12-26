@@ -130,7 +130,13 @@ data class ResolvedPosting(
  * Where a transaction is in the journal text: lines [firstLine, lastLine] (1-based, inclusive), and
  * what those lines said when the journal was read, joined with \n.
  */
-data class TransactionLocation(val firstLine: Int, val lastLine: Int, val text: String)
+data class TransactionLocation(
+    val firstLine: Int,
+    val lastLine: Int,
+    val text: String,
+    /** The included file it's in (its name, see [IncludedFile]), or null for the main journal. */
+    val file: String? = null,
+)
 
 class EntryException(message: String) : Exception(message)
 
@@ -538,10 +544,15 @@ object Entry {
     }
 
     /** Where [t] is in [text], the journal text it was read from. */
+    /*
+     * [text] must be the text [t] was read from (of its own file), not a newer one: its line numbers belong to
+     * that text, and in a newer one another transaction may be there. Changing it compares these lines with the
+     * file as it is then, and refuses if they've moved or changed.
+     */
     fun locate(text: String, t: Transaction): TransactionLocation? {
         val lines = Lines(text)
         if (t.line < 1 || t.lastLine < t.line || t.lastLine > lines.count) return null
-        return TransactionLocation(t.line, t.lastLine, (t.line..t.lastLine).joinToString("\n") { lines.content(it) })
+        return TransactionLocation(t.line, t.lastLine, (t.line..t.lastLine).joinToString("\n") { lines.content(it) }, t.file)
     }
 
     /**
@@ -558,6 +569,8 @@ object Entry {
         layout: AmountLayout = AmountLayout.DEFAULT,
         /** Parse the result back to check it reads as entered (Lightweight mode skips this). */
         verify: Boolean = true,
+        /** For a transaction in an included file: where the file is read, to check the change there. */
+        within: IncludeContext? = null,
     ): String {
         check(draft, styles).firstProblem?.let { throw EntryException(it) }
         val lines = checkUnchanged(existing, at)
@@ -565,12 +578,15 @@ object Entry {
         val text = existing.substring(0, lines.start(at.firstLine)) +
                 render(draft, styles, nl, layout) + nl +
                 existing.substring(lines.endWithNewline(at.lastLine))
-        if (verify) verify(text, at.firstLine, draft, styles, today, NOTHING_CHANGED)
+        if (verify) {
+            val (readText, readLine) = placed(text, at.firstLine, within)
+            verify(readText, readLine, draft, styles, today, NOTHING_CHANGED)
+        }
         return text
     }
 
     /** The journal text without the transaction at [at], and without a blank line it leaves doubled. */
-    fun delete(existing: String, at: TransactionLocation, today: LocalDate = LocalDate.now()): String {
+    fun delete(existing: String, at: TransactionLocation, today: LocalDate = LocalDate.now(), within: IncludeContext? = null): String {
         val lines = checkUnchanged(existing, at)
         val prevBlank = at.firstLine > 1 && lines.content(at.firstLine - 1).isBlank()
         val next = at.lastLine + 1
@@ -584,7 +600,7 @@ object Entry {
         try {
             // Removing whole transaction lines can't change how other transactions read, only directives
             // could be affected, so only they are checked.
-            JournalParser(today, keepTransaction = { false }).parse(text)
+            JournalParser(today, keepTransaction = { false }).parse(within?.expand(text)?.text ?: text)
         } catch (e: JournalException) {
             throw EntryException("The journal wouldn't read correctly without this transaction, so it wasn't deleted: ${e.message}")
         }
@@ -600,7 +616,8 @@ object Entry {
         existing: String,
         at: TransactionLocation,
         status: Status,
-        today: LocalDate = LocalDate.now()
+        today: LocalDate = LocalDate.now(),
+        within: IncludeContext? = null,
     ): String {
         val lines = checkUnchanged(existing, at)
         val header = lines.content(at.firstLine)
@@ -608,10 +625,11 @@ object Entry {
         if (newHeader == header) return existing
         val start = lines.start(at.firstLine)
         val text = existing.substring(0, start) + newHeader + existing.substring(start + header.length)
+        val (readText, readLine) = placed(text, at.firstLine, within)
         val t = try {
             JournalParser(
                 today,
-                keepTransaction = { it == at.firstLine }).parse(text).transactions.firstOrNull { it.line == at.firstLine }
+                keepTransaction = { it == readLine }).parse(readText).transactions.firstOrNull { it.line == readLine }
         } catch (e: JournalException) {
             null
         }
@@ -641,6 +659,11 @@ object Entry {
             if (rest.isNotEmpty()) append(' ').append(rest)
         }
     }
+
+    /** What to read to check a change: the file itself, or for an included one the journal around it, and the line in it. */
+    private fun placed(text: String, line: Int, within: IncludeContext?): Pair<String, Int> =
+        if (within == null) text to line
+        else within.place(text, line) ?: throw EntryException("The file isn't read at that place in the journal any more. Reload and try again. $NOTHING_CHANGED")
 
     private fun checkUnchanged(existing: String, at: TransactionLocation): Lines {
         val lines = Lines(existing)
@@ -740,8 +763,7 @@ object Entry {
      */
     fun editProblems(t: Transaction, source: String?): List<String> {
         val out = LinkedHashSet<String>()
-        if (t.file != null) out.add("it's in ${t.file}, an included file, which is only read here (change it there)")
-        else if (t.line <= 0 || source == null) out.add("its place in the file isn't known")
+        if (t.line <= 0 || source == null) out.add("its place in the file isn't known")
         if (t.date2 != null) out.add("a secondary date")
         if (t.comment.contains('\n')) out.add("a comment on several lines")
         for (p in t.postings) {

@@ -1,5 +1,7 @@
 package app.ledgedroid.ui
 
+import app.ledgedroid.core.RecordedIncludes
+import app.ledgedroid.core.IncludeContext
 import app.ledgedroid.core.TransactionPage
 import app.ledgedroid.core.PrefillSlot
 import app.ledgedroid.core.AccountPrefill
@@ -13,7 +15,6 @@ import app.ledgedroid.Alerts
 import app.ledgedroid.AlertSettings
 import app.ledgedroid.IncludeFolder
 import app.ledgedroid.core.EditPlan
-import app.ledgedroid.core.IncludeResolver
 import app.ledgedroid.core.JournalEdits
 import app.ledgedroid.core.Schedule
 import app.ledgedroid.core.SharePattern
@@ -387,6 +388,16 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
      * reading clears it.
      */
     private val _stale = MutableStateFlow(false)
+
+    /**
+     * The texts the journal in memory was read from: the main file's, and its included files' (with the folder
+     * they're in). Its transactions' line numbers belong to these, not to a newer text of a file changed since
+     * (which is only read again on ↻ in Lightweight mode). Declared before anything reads a journal.
+     */
+    private class ReadFrom(val main: String, val includes: RecordedIncludes?, val folder: IncludeFolder?)
+
+    @Volatile
+    private var readFrom: ReadFrom? = null
     val stale: StateFlow<Boolean> = _stale.asStateFlow()
     val accountTypes: StateFlow<Map<String, AccountType>> = _accountTypes.asStateFlow()
 
@@ -850,9 +861,11 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
                         when (src) {
                             Source.None -> throw EntryException(NO_JOURNAL)
                             is Source.File -> {
-                                val store = UriStore(getApplication<Application>().contentResolver, src.uri)
-                                if (redo) UndoRecord.redo(store, record) { backups.saveRecovery(src.uri, it) }
-                                else UndoRecord.undo(store, record) { backups.saveRecovery(src.uri, it) }
+                                // The file that was changed: an included one, or the main journal.
+                                val file: Uri = record.target?.let(Uri::parse) ?: src.uri
+                                val store = UriStore(getApplication<Application>().contentResolver, file)
+                                if (redo) UndoRecord.redo(store, record) { backups.saveRecovery(file, it) }
+                                else UndoRecord.undo(store, record) { backups.saveRecovery(file, it) }
                                 backupRun = null
                                 (if (redo) record.after else record.before).toString(Charsets.UTF_8)
                             }
@@ -865,7 +878,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
                     // After an undo, the message offers Redo; after a redo, Undo.
                     _messages.value = if (redo) Message("Redone: ${record.description}", canUndo = true)
                     else Message("Undone: ${record.description}", canRedo = true)
-                    applyWritten(src, text)
+                    applyWritten(src, text, included = record.target != null)
                 }.onFailure { e -> _message.value = failureMessage(e, if (redo) "redo" else "undo") }
             } finally {
                 undoMutex.unlock()
@@ -873,8 +886,18 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The lines of the journal text last read, to show a transaction as written. */
-    fun sourceLines(): List<String>? = lastRead?.second?.removePrefix("\uFEFF")?.lines()
+    /** The lines of the file [t] is in, as it was read, to show the transaction as written. */
+    fun sourceLines(t: Transaction): List<String>? = textOf(t.file)?.removePrefix("\uFEFF")?.lines()
+
+    /** The text of the main journal (null) or the included [file], as the journal in memory was read from it. */
+    private fun textOf(file: String?): String? = readFrom?.let { r -> if (file == null) r.main else r.includes?.text(file) }
+
+    /** Why [t]'s file can't be changed here, or null if it can (always, for the main journal). */
+    fun fileProblem(t: Transaction): String? {
+        val file = t.file ?: return null
+        return if (IncludeFolder.canWrite(getApplication())) null
+        else "it's in $file, an included file, and Ledgedroid can only read its folder so far (choose the folder again in Settings › Files & backups)"
+    }
 
     // ------------------------------------------------------------------ saved views
 
@@ -956,7 +979,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Where [t] is in the journal text it was read from, or null if that isn't known. */
     fun locate(t: Transaction): TransactionLocation? =
-        if (t.file != null || t.forecast) null else lastRead?.second?.let { Entry.locate(it, t) }
+        if (t.forecast || fileProblem(t) != null) null else textOf(t.file)?.let { Entry.locate(it, t) }
 
     /** Open the form to change [t] in the journal. */
     fun startEdit(t: Transaction) {
@@ -973,11 +996,11 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         val src = source
         val what = "deleted ${t.description.ifEmpty { "the transaction" }} on ${t.date}"
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { rewrite(src, what) { Entry.delete(it, at) } } }
+            val result = withContext(Dispatchers.IO) { runCatching { changeAt(src, at, what) { text, within -> Entry.delete(text, at, within = within) } } }
             result.onSuccess { w ->
                 _screens.update { s -> s.filterNot { it is Screen.TransactionDetail && it.index == t.index } }
                 changed(src, w.undo, "Deleted ${t.description.ifEmpty { "the transaction" }} on ${t.date}")
-                applyWritten(src, w.text)
+                applyWritten(src, w.text, included = at.file != null)
             }.onFailure { e -> _message.value = failureMessage(e, "delete the transaction") }
         }
     }
@@ -986,7 +1009,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     fun setStatus(t: Transaction, status: Status) {
         if (t.status == status) return
         val at = locate(t) ?: run {
-            _message.value = "This transaction's place in the file isn't known, so it can't be changed."
+            _message.value = "This can't be changed: ${fileProblem(t) ?: "its place in the file isn't known"}."
             return
         }
         val src = source
@@ -998,11 +1021,11 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         val name = t.description.ifEmpty { "the transaction" }
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { rewrite(src, "marked $name $label") { Entry.setStatus(it, at, status) } }
+                runCatching { changeAt(src, at, "marked $name $label") { text, within -> Entry.setStatus(text, at, status, within = within) } }
             }
             result.onSuccess { w ->
                 changed(src, w.undo, "Marked $name $label")
-                applyWritten(src, w.text)
+                applyWritten(src, w.text, included = at.file != null)
             }.onFailure { e -> _message.value = failureMessage(e, "change the status") }
         }
     }
@@ -1187,8 +1210,8 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     if (editing == null) appendTransaction(src, draft, styles, layout, timings, "added $what")
-                    else rewrite(src, "changes to $what", timings) {
-                        Entry.replace(it, editing, draft, styles, layout = layout, verify = !light(LightPart.SKIP_READ_BACK))
+                    else changeAt(src, editing, "changes to $what", timings) { text, within ->
+                        Entry.replace(text, editing, draft, styles, layout = layout, verify = !light(LightPart.SKIP_READ_BACK), within = within)
                     }
                 }
             }
@@ -1206,7 +1229,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
                     pendingText = src to text
                 } else {
                     _screens.update { s -> s.filterNot { it is Screen.Add || it is Screen.QuickAdd } }
-                    applyWritten(src, text)
+                    applyWritten(src, text, included = editing?.file != null)
                 }
                 Log.i(TAG, timings.toString())
                 changed(
@@ -1448,13 +1471,16 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
      * Show the journal as it is after a change, from the text just written instead of reading the file
      * again. Parsing happens in the background; the report updates when it's done.
      */
-    private fun applyWritten(src: Source, text: String) {
+    private fun applyWritten(src: Source, written: String, included: Boolean = false) {
         pendingText = null
         if (src != source) return
         val name = (lastRead?.first) ?: return load(src, quiet = true)
+        // A change to an included file leaves the main one as it was; its includes are read again with it.
+        val text: String = if (included) lastRead?.second ?: written else written
         lastRead = name to text
-        // Lightweight mode: the journal isn't read again by itself (↻ does it). The text is kept, so changing
-        // a transaction still finds it as it is in the file, and the screens say what's waiting.
+        // Lightweight mode: the journal isn't read again by itself (↻ does it), and the screens say what's
+        // waiting. Changing a transaction goes by the text it was read from ([readFrom]), so one that has moved
+        // since is refused rather than another one changed.
         if (light(LightPart.MANUAL_REFRESH)) {
             _stale.value = true
             checkSyncConflicts() // the file has just changed: when it was updated
@@ -1474,6 +1500,30 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The journal text after a change, and how to undo it. */
     private class Written(val text: String, val undo: UndoRecord)
+
+    /**
+     * Change the transaction at [at] in the file it's in: the main journal, or the included file, which gets the
+     * same care (its own backup, the safe write, Undo). [change] is given where an included file is read, to check
+     * the change there.
+     */
+    private fun changeAt(
+        src: Source,
+        at: TransactionLocation,
+        what: String,
+        timings: Timings = Timings("Rewriting"),
+        change: (String, IncludeContext?) -> String,
+    ): Written {
+        val file: String = at.file ?: return rewrite(src, what, timings) { change(it, null) }
+        val main: Uri = (src as? Source.File)?.uri ?: throw EntryException(NO_JOURNAL)
+        val read = readFrom
+        val includes: RecordedIncludes? = read?.includes
+        val uri: Uri? = read?.folder?.uriOf(file)
+        if (read == null || includes == null || uri == null) throw EntryException("$file isn't open any more. Reload and try again. Nothing was changed.")
+        backups.shareFolder(main, uri)
+        val within = IncludeContext(read.main, file, includes)
+        val w = rewrite(Source.File(uri, persisted = true), what, timings) { change(it, within) }
+        return Written(w.text, UndoRecord(what, w.undo.before, w.undo.after, target = uri.toString()))
+    }
 
     /**
      * Replace the whole journal with [change] applied to its text, then check the file holds exactly that.
@@ -1572,15 +1622,17 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     private val _includeFolder = MutableStateFlow(IncludeFolder.chosen(app)?.toString())
     val includeFolder: StateFlow<String?> = _includeFolder.asStateFlow()
 
+    /** Whether transactions in included files can be changed (the folder is kept for writing too). */
+    private val _includesWritable = MutableStateFlow(IncludeFolder.canWrite(app))
+    val includesWritable: StateFlow<Boolean> = _includesWritable.asStateFlow()
+
     /** Read included files from [tree] (or stop with null), then read the journal again. */
     fun setIncludeFolder(tree: Uri?) {
         IncludeFolder.choose(getApplication(), tree)
         _includeFolder.value = tree?.toString()
+        _includesWritable.value = IncludeFolder.canWrite(getApplication())
         load(source)
     }
-
-    private fun includeResolver(src: Source): IncludeResolver? =
-        (src as? Source.File)?.let { IncludeFolder.resolver(getApplication(), it.uri) }
 
     // ------------------------------------------------------------------ changes across the journal
 
@@ -1593,6 +1645,11 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     private fun preview(make: (String, Journal) -> EditPlan, message: String, after: () -> Unit = {}) {
         val text = lastRead?.second ?: return
         val journal = (_load.value as? LoadState.Loaded)?.journal ?: return
+        // The lines to change come from the journal in memory: it has to be the file as it is now.
+        if (_stale.value || readFrom?.main != text) {
+            _message.value = "The journal has changed since it was last read. Refresh it (↻) first."
+            return
+        }
         _pendingEdit.value = runCatching { PendingEdit(make(text, journal), message, after) }
             .getOrElse { e -> _message.value = e.message; null }
     }
@@ -2019,7 +2076,11 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         // Read afresh: anything waiting to be shown is shown now.
         _stale.value = false
         return try {
-            LoadState.Loaded(JournalParser(auto = auto).parse(text, includeResolver(src)).copy(assignedTypes = _accountTypes.value), name, src)
+            val folder: IncludeFolder? = (src as? Source.File)?.let { IncludeFolder.open(getApplication(), it.uri) }
+            val includes: RecordedIncludes? = folder?.let { RecordedIncludes(it) }
+            val journal = JournalParser(auto = auto).parse(text, includes).copy(assignedTypes = _accountTypes.value)
+            readFrom = ReadFrom(text, includes, folder)
+            LoadState.Loaded(journal, name, src)
         } catch (e: JournalException) {
             LoadState.Failed(name, e.message ?: "Couldn't read this journal.", e.line, e.excerpt)
         } catch (e: OutOfMemoryError) {

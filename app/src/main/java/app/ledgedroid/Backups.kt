@@ -114,6 +114,13 @@ class Backups(context: Context) {
     fun journalName(journal: Uri): String =
         displayName(journal) ?: journal.lastPathSegment?.substringAfterLast('/') ?: "journal"
 
+    /** Back up [included], a file [journal] includes, in the journal's backup folder (under its own name). */
+    fun shareFolder(journal: Uri, included: Uri) {
+        val tree: String? = prefs.getString(KEY_FOLDER + journal, null)
+        if (prefs.getString(KEY_FOLDER + included, null) == tree) return
+        prefs.edit().apply { if (tree == null) remove(KEY_FOLDER + included) else putString(KEY_FOLDER + included, tree) }.apply()
+    }
+
     /** The backup folder chosen for [journal], if the app still has permission to write there. */
     fun folder(journal: Uri): Uri? = prefs.getString(KEY_FOLDER + journal, null)?.let(Uri::parse)?.takeIf { tree ->
         cr.persistedUriPermissions.any { it.uri == tree && it.isWritePermission }

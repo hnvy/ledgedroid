@@ -5,7 +5,13 @@ package app.ledgedroid.core
  * [before] back, but only if the file still holds exactly [after], so a change made since (in another
  * app, or synced from elsewhere) is never thrown away.
  */
-class UndoRecord(val description: String, val before: ByteArray, val after: ByteArray) {
+class UndoRecord(
+    val description: String,
+    val before: ByteArray,
+    val after: ByteArray,
+    /** The included file changed (as the app addresses it), or null for the main journal. */
+    val target: String? = null,
+) {
     companion object {
         const val CHANGED_SINCE =
             "The journal has changed since then, so it can't be undone here. Use a backup or a text editor instead."

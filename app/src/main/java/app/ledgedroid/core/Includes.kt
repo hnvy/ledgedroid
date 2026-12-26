@@ -16,6 +16,42 @@ fun interface IncludeResolver {
 class IncludeException(message: String) : Exception(message)
 
 /**
+ * An [IncludeResolver] that remembers what [inner] found, so the included files' texts as they were read can be
+ * used to find and change the transactions in them.
+ */
+class RecordedIncludes(private val inner: IncludeResolver) : IncludeResolver {
+    private val found = LinkedHashMap<Pair<String, String?>, List<IncludedFile>>()
+
+    @Synchronized
+    override fun find(pattern: String, from: String?): List<IncludedFile> =
+        inner.find(pattern, from).also { found[pattern to from] = it }
+
+    /** The text of the included file [name] as it was read, or null if it wasn't. */
+    @Synchronized
+    fun text(name: String): String? = found.values.firstNotNullOfOrNull { fs -> fs.firstOrNull { it.name == name }?.text }
+
+    /** What was found, without reading anything again, but with [text] as the file [name]. */
+    @Synchronized
+    fun with(name: String, text: String): IncludeResolver {
+        val now = found.mapValues { (_, fs) -> fs.map { if (it.name == name) it.copy(text = text) else it } }
+        return IncludeResolver { pattern, from -> now[pattern to from] ?: throw IncludeException("it wasn't read") }
+    }
+}
+
+/**
+ * Where an included [file] is read: in the middle of the journal ([main], with its other [includes]), whose
+ * directives before it (aliases, default commodity, year, decimal mark, apply account) apply to it too. A change
+ * to the file is checked as it will be read there, not as a file on its own.
+ */
+class IncludeContext(private val main: String, private val file: String, private val includes: RecordedIncludes) {
+    /** The whole journal with [text] as the file. */
+    fun expand(text: String): Expanded = Includes.expand(main, includes.with(file, text))
+
+    /** The whole journal with [text] as the file, and where the file's line [line] is in it (null if it isn't read). */
+    fun place(text: String, line: Int): Pair<String, Int>? = expand(text).let { x -> x.lineFor(file, line)?.let { x.text to it } }
+}
+
+/**
  * The journal with its include directives replaced by the files they name, as one text for the parser,
  * and where each of its lines came from: [files] (index 0 is the main file, named null) and the line in
  * that file. [problems] are includes that couldn't be read, at their line in the main file.
@@ -28,6 +64,12 @@ class Expanded(
     val problems: List<JournalIssue>,
 ) {
     val hasIncludes: Boolean get() = files.size > 1
+
+    /** The line of [text] that line [line] of [file] became (the first, if it's included twice), or null. */
+    fun lineFor(file: String?, line: Int): Int? {
+        val i = fileOf.indices.firstOrNull { files[fileOf[it]] == file && lineOf[it] == line } ?: return null
+        return i + 1
+    }
 
     /** The file (null for the main one) and line a line of [text] came from. */
     fun origin(line: Int): Pair<String?, Int> {

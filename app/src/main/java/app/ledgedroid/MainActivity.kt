@@ -184,6 +184,7 @@ fun LedgerApp(vm: LedgerViewModel) {
     }
     val alertSettings by vm.alertSettings.collectAsStateWithLifecycle()
     val includeFolder by vm.includeFolder.collectAsStateWithLifecycle()
+    val includesWritable by vm.includesWritable.collectAsStateWithLifecycle()
     val sharePatterns by vm.sharePatterns.collectAsStateWithLifecycle()
     val pendingEdit by vm.pendingEdit.collectAsStateWithLifecycle()
     val entrySuggestions by vm.suggestions.collectAsStateWithLifecycle()
@@ -339,12 +340,12 @@ fun LedgerApp(vm: LedgerViewModel) {
 
             is Screen.TransactionDetail -> {
                 BackHandler(onBack = vm::back)
-                val sourceLines = remember(journal) { vm.sourceLines() }
                 TransactionScreen(
                     // The report's journal also has any --forecast transactions, which registers can open.
                     journal = report?.journal ?: journal,
                     index = screen.index,
-                    sourceLines = sourceLines,
+                    sourceLines = { t -> vm.sourceLines(t) },
+                    fileProblem = { t -> vm.fileProblem(t) },
                     onBack = vm::back,
                     onRepeat = vm::startAddFrom,
                     onOpenPayee = { vm.push(Screen.Payee(it)) },
@@ -485,6 +486,7 @@ fun LedgerApp(vm: LedgerViewModel) {
                     scheduledTemplates = templates.count { it.schedule != null },
                     onAlertSettings = setAlerts,
                     includeFolder = includeFolder,
+                    includesWritable = includesWritable,
                     onChooseIncludeFolder = { chooseIncludeFolder.launch(vm.journalUri()) },
                     onForgetIncludeFolder = { vm.setIncludeFolder(null) },
                     ui = backupUi,

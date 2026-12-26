@@ -93,6 +93,8 @@ fun SettingsScreen(
     onQuickAdd: (Boolean) -> Unit,
     quickAddDefault: Boolean,
     onQuickAddDefault: (Boolean) -> Unit,
+    /** Whether the included files' folder is kept for writing too, to change their transactions. */
+    includesWritable: Boolean = true,
     /** The calculator row above the keyboard for amounts, and quick add's ± button. */
     calculatorRow: Boolean = false,
     onCalculatorRow: (Boolean) -> Unit = {},
@@ -419,7 +421,7 @@ fun SettingsScreen(
                 }
                 SettingsPage.FILES -> {
                     Heading("Included files")
-                    IncludedFilesSection(includeFolder, journal?.includedFiles.orEmpty(),
+                    IncludedFilesSection(includeFolder, includesWritable, journal?.includedFiles.orEmpty(),
                         journal?.warnings?.any { it.message.contains("include directive") } == true || journal?.includedFiles?.isNotEmpty() == true,
                         onChooseIncludeFolder, onForgetIncludeFolder)
 

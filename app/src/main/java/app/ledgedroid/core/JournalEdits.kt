@@ -186,6 +186,6 @@ object JournalEdits {
         val n = journal.transactions.count { it.file != null && !it.forecast && match(it) }
         if (n == 0) return null
         val files = journal.transactions.filter { it.file != null && !it.forecast && match(it) }.mapNotNull { it.file }.distinct()
-        return "$n in included files (${files.joinToString()}), which are only read here: change them there"
+        return "$n in included files (${files.joinToString()}), which this doesn't change: edit them one at a time"
     }
 }

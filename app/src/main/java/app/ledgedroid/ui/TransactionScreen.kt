@@ -64,7 +64,10 @@ import app.ledgedroid.core.tagsIn
 fun TransactionScreen(
     journal: Journal?,
     index: Int,
-    sourceLines: List<String>?,
+    /** The lines of the file a transaction is in (the main journal or an included one), as it was read. */
+    sourceLines: (Transaction) -> List<String>?,
+    /** Why the file a transaction is in can't be changed (an included one, in a folder kept for reading only), or null. */
+    fileProblem: (Transaction) -> String?,
     onBack: () -> Unit,
     onRepeat: (Transaction) -> Unit,
     onOpenPayee: (String) -> Unit,
@@ -78,7 +81,9 @@ fun TransactionScreen(
     var copied by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var cantEdit by remember { mutableStateOf<List<String>?>(null) }
-    val source = t?.let { tx -> sourceLines?.let { sourceText(it, tx) } }
+    val source: String? = remember(t) { t?.let { tx -> sourceLines(tx)?.let { sourceText(it, tx) } } }
+    val readOnly: String? = t?.let(fileProblem)
+    var showReadOnly: Boolean by remember { mutableStateOf(false) }
     // Auto postings aren't in the file, so the transaction can't be changed while they're shown.
     val autoShown = journal?.autoApplied == true && t?.postings?.any { it.generated } == true
     // A --forecast transaction comes from a periodic rule and isn't in the file at all.
@@ -88,11 +93,17 @@ fun TransactionScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete this transaction?") },
-            text = { Text("${t.description.ifEmpty { "(no description)" }} on ${t.date.format(WEEKDAY_DATE)} will be removed from the journal file.") },
+            text = { Text("${t.description.ifEmpty { "(no description)" }} on ${t.date.format(WEEKDAY_DATE)} will be removed from ${t.file ?: "the journal file"}.") },
             confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete(t) }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
+    if (showReadOnly && readOnly != null) AlertDialog(
+        onDismissRequest = { showReadOnly = false },
+        title = { Text("Choose the folder again") },
+        text = { Text("This transaction can't be changed yet: $readOnly.") },
+        confirmButton = { TextButton(onClick = { showReadOnly = false }) { Text("OK") } },
+    )
     cantEdit?.let { problems ->
         AlertDialog(
             onDismissRequest = { cantEdit = null },
@@ -141,14 +152,14 @@ fun TransactionScreen(
                     if (t.code.isNotEmpty()) add("Code ${t.code}")
                     t.date2?.let { add("Secondary date ${it.format(WEEKDAY_DATE)}") }
                     if (forecast) add("Forecast from the rule on line ${t.line}")
-                    else if (t.line > 0) add("Line ${t.line}")
+                    else if (t.line > 0) add(t.file?.let { "Line ${t.line} of $it" } ?: "Line ${t.line}")
                 }
                 if (facts.isNotEmpty()) {
                     Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = lc.mutedInk)
                 }
                 // One tap to mark it, eg while checking against a bank statement. Only the mark on the
                 // first line changes, so this works even when the transaction can't be edited in the form.
-                val canMark = source != null && !autoShown && !forecast
+                val canMark = source != null && !autoShown && !forecast && readOnly == null
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     val options = listOf(
                         Status.UNMARKED to "Unmarked",
@@ -176,14 +187,16 @@ fun TransactionScreen(
                 if (!forecast) OutlinedButton(onClick = {
                     val problems = Entry.editProblems(t, source) +
                             if (autoShown) listOf("auto postings shown (turn off Apply auto postings in Options)") else emptyList()
-                    if (problems.isEmpty()) onEdit(t) else cantEdit = problems
+                    if (readOnly != null) showReadOnly = true
+                    else if (problems.isEmpty()) onEdit(t) else cantEdit = problems
                 }) {
                     Icon(Icons.Default.Edit, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Edit")
                 }
                 if (!forecast) OutlinedButton(onClick = {
-                    if (source == null || autoShown) cantEdit =
+                    if (readOnly != null) showReadOnly = true
+                    else if (source == null || autoShown) cantEdit =
                         if (autoShown) listOf("auto postings shown (turn off Apply auto postings in Options)")
                         else listOf("its place in the file isn't known")
                     else confirmDelete = true
@@ -339,10 +352,8 @@ private fun Comment(text: String) {
 }
 
 
-/** The transaction's lines in the journal file. */
+/** The transaction's lines in its file's [lines]. */
 private fun sourceText(lines: List<String>, t: Transaction): String? {
-    // Lines of an included file aren't the main file's: no text to show, nothing to change here.
-    if (t.file != null) return null
     if (t.line <= 0 || t.line > lines.size) return null
     return lines.subList(t.line - 1, t.lastLine.coerceIn(t.line, lines.size)).joinToString("\n").trimEnd()
 }
