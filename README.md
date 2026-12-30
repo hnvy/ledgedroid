@@ -14,6 +14,13 @@
   <a href="https://github.com/hnvy/ledgedroid/releases"><img src="https://img.shields.io/github/downloads/hnvy/ledgedroid/total?style=flat-square&logo=git&logoColor=white&label=Downloads" alt="Downloads"></a>
 </p>
 
+<p align="center">
+  <a href="https://f-droid.org/packages/app.ledgedroid">
+    <img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png"
+         alt="Get it on F-Droid"
+         height="80">
+  </a>
+</p>
 
 ## NOTE TO USER!
 - Ledgedroid is based on hledger, which is free (beer and speech)
