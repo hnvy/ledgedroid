@@ -1,5 +1,7 @@
 package app.ledgedroid.ui
 
+import app.ledgedroid.core.NewJournalDraft
+import app.ledgedroid.core.NewJournal
 import app.ledgedroid.core.AddTarget
 import app.ledgedroid.core.RecordedIncludes
 import app.ledgedroid.core.IncludeContext
@@ -311,6 +313,9 @@ sealed interface Screen {
 
     /** Settings › About. */
     data object About : Screen
+
+    /** Making a new journal: currency, accounts, then where to save it. */
+    data object NewJournal : Screen
     data object Search : Screen
 
     /**
@@ -623,6 +628,47 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         editor.apply()
         _screens.update { s -> s.filterIsInstance<Screen.Add>() }
         load(source)
+    }
+
+    /** The new journal being made, kept while its screen is open (and while choosing where to save it). */
+    private val _newJournal = MutableStateFlow<NewJournalDraft?>(null)
+    val newJournal: StateFlow<NewJournalDraft?> = _newJournal.asStateFlow()
+
+    /** Start making a new journal, with the phone's currency. */
+    fun startNewJournal() {
+        _newJournal.value = NewJournal.start(java.util.Locale.getDefault())
+        push(Screen.NewJournal)
+    }
+
+    fun updateNewJournal(d: NewJournalDraft) {
+        _newJournal.value = d
+    }
+
+    /**
+     * Write the new journal to [uri], the file just made for it, and open it. A file with anything in it already
+     * is left alone: this only ever starts a journal, never replaces one.
+     */
+    fun createJournal(uri: Uri) {
+        val draft: NewJournalDraft = _newJournal.value ?: return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val today = LocalDate.now()
+                    NewJournal.problem(draft, today)?.let { throw EntryException(it) }
+                    val store = UriStore(getApplication<Application>().contentResolver, uri)
+                    val before = readBytes(store)
+                    if (before.isNotEmpty()) {
+                        throw EntryException("That file already has something in it, so it was left as it is. Choose a new name, or open it with Open journal file.")
+                    }
+                    SafeWrite.replace(store, before, NewJournal.text(draft, today).toByteArray(Charsets.UTF_8)) { null }
+                }
+            }
+            result.onSuccess {
+                open(uri)
+                _newJournal.value = null
+                _message.value = "Your journal is ready"
+            }.onFailure { e -> _message.value = failureMessage(e, "create the journal") }
+        }
     }
 
     fun reload() = load(source)

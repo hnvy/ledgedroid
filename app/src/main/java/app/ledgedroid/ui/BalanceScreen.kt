@@ -130,6 +130,8 @@ fun BalanceScreen(
     onQuery: (String) -> Unit,
     onToggleCollapsed: (String) -> Unit,
     onOpenFile: () -> Unit,
+    /** Make a new journal, for someone who doesn't have one. */
+    onNewJournal: () -> Unit,
     onReload: () -> Unit,
     onOpenRegister: (RegisterTarget) -> Unit,
     savedViews: List<SavedView>,
@@ -305,6 +307,10 @@ fun BalanceScreen(
                                 text = { Text("Open journal file…") },
                                 onClick = { menuOpen = false; onOpenFile() },
                             )
+                            DropdownMenuItem(
+                                text = { Text("New journal…") },
+                                onClick = { menuOpen = false; onNewJournal() },
+                            )
                             HorizontalDivider()
                             if (!bottomBar) DropdownMenuItem(
                                 text = { Text("Payees") },
@@ -387,7 +393,7 @@ fun BalanceScreen(
 
     ) { padding ->
         if (noJournal) {
-            WelcomePanel(Modifier.padding(padding), onOpenFile)
+            WelcomePanel(Modifier.padding(padding), onOpenFile, onNewJournal)
             return@Scaffold
         }
         Column(Modifier.padding(padding).fillMaxSize()) {
@@ -1379,7 +1385,7 @@ internal fun EmptyState(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            if (hasTransactions) "Nothing matches this period and filter." else "Add some in your editor, then tap Reload.",
+            if (hasTransactions) "Nothing matches this period and filter." else "Tap + to add your first one.",
             style = MaterialTheme.typography.bodyMedium,
             color = LocalLedgerColors.current.mutedInk,
         )
@@ -1393,7 +1399,7 @@ internal fun EmptyState(
 
 /** Shown until a journal is opened: what the app does, and a button to open one. */
 @Composable
-private fun WelcomePanel(modifier: Modifier, onOpenFile: () -> Unit) {
+private fun WelcomePanel(modifier: Modifier, onOpenFile: () -> Unit, onNewJournal: () -> Unit) {
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1411,6 +1417,14 @@ private fun WelcomePanel(modifier: Modifier, onOpenFile: () -> Unit) {
             color = LocalLedgerColors.current.mutedInk,
         )
         Button(onClick = onOpenFile) { Text("Open journal file") }
+        Text("New to this?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+        Text(
+            "A journal is a plain text file of your transactions, which stays yours. Ledgedroid can make one with your " +
+                    "currency and the accounts most people need.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = LocalLedgerColors.current.mutedInk,
+        )
+        OutlinedButton(onClick = onNewJournal) { Text("Create a new journal") }
     }
 }
 

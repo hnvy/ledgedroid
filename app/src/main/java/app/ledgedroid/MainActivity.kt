@@ -1,5 +1,7 @@
 package app.ledgedroid
 
+import app.ledgedroid.core.NewJournal
+import app.ledgedroid.ui.NewJournalScreen
 import app.ledgedroid.core.AddTarget
 import app.ledgedroid.ui.LedgerNavigationBar
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -162,6 +164,10 @@ fun LedgerApp(vm: LedgerViewModel) {
     val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.open(uri)
     }
+    // A plain "any file" type, so file apps keep the name main.journal rather than adding .txt to it.
+    val createJournal = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) vm.createJournal(uri)
+    }
     val chooseBackupFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vm.setBackupFolder(uri)
     }
@@ -241,6 +247,7 @@ fun LedgerApp(vm: LedgerViewModel) {
                     onQuery = vm::setQuery,
                     onToggleCollapsed = vm::toggleCollapsed,
                     onOpenFile = { openDocument.launch(arrayOf("*/*")) },
+                    onNewJournal = vm::startNewJournal,
                     onReload = vm::reload,
                     onOpenRegister = vm::openRegister,
                     savedViews = savedViews,
@@ -420,6 +427,13 @@ fun LedgerApp(vm: LedgerViewModel) {
                     onDelete = vm::deleteTemplate,
                     onSchedule = vm::setTemplateSchedule,
                 )
+            }
+
+            Screen.NewJournal -> {
+                val newJournal by vm.newJournal.collectAsStateWithLifecycle()
+                newJournal?.let { d ->
+                    NewJournalScreen(d, onChange = vm::updateNewJournal, onCreate = { createJournal.launch(NewJournal.FILE_NAME) }, onClose = vm::back)
+                }
             }
 
             Screen.About -> {

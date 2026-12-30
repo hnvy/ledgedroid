@@ -29,6 +29,8 @@ class EntrySuggestions private constructor(
             for (t in journal.transactions) for (p in t.postings) {
                 if (!p.generated && !p.inferred) uses.merge(p.amount.commodity, 1, Int::plus)
             }
+            // Declared but not used yet: a new journal's currency is known before its first transaction.
+            for (c in journal.styles.commodities()) if (c.isNotEmpty()) uses.putIfAbsent(c, 0)
         },
         payees = LinkedHashSet<String>().also { recent ->
             for (t in journal.transactions.asReversed()) {
