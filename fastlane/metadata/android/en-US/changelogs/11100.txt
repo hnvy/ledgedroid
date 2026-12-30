@@ -1,0 +1,3 @@
+- Improve the welcome screen for new users
+- Fix a minor bug in the Quick Add signs
+- Allow the user to choose txn addition destination (eg choosing an included file)
