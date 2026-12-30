@@ -426,12 +426,13 @@ fun QuickAddScreen(
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        // The amount's sign: of what's typed, or with nothing typed, of the default.
+                        // The amount's sign: of what's typed. With nothing typed, a minus to type after (and again to
+                        // take it away); the suggested amount stays a hint.
                         if (signButton && state.step is QuickStep.Amount) {
                             TextButton(
                                 onClick = {
                                     val typed: String = field.text
-                                    val t: String = AmountKeys.flip(if (typed.isBlank()) prompt.default.orEmpty() else typed)
+                                    val t: String = AmountKeys.flip(typed)
                                     typedByButton(TextFieldValue(t, TextRange(t.length)))
                                 },
                                 enabled = !saving,
