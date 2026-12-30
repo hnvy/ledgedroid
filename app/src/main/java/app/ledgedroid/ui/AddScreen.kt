@@ -1,5 +1,7 @@
 package app.ledgedroid.ui
 
+import androidx.compose.material.icons.filled.ArrowDropDown
+import app.ledgedroid.core.AddTarget
 import app.ledgedroid.core.AmountKeys
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextRange
@@ -167,6 +169,10 @@ fun AddScreen(
     lightweight: Boolean = false,
     /** The calculator row above the keyboard while an amount is being typed. */
     calculatorRow: Boolean = false,
+    /** Where a new transaction goes, and the files it could go in instead (see AddTarget); null when there's no choice. */
+    destination: AddTarget.Destination? = null,
+    destinations: List<String> = emptyList(),
+    onDestination: (String) -> Unit = {},
     onSaveTemplate: (String) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -437,6 +443,8 @@ fun AddScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            if (!templateMode && !editing && destination != null) GoesIn(destination, destinations, onDestination)
 
             if (!templateMode && check.amountErrors.isEmpty()) {
                 // Lightweight mode: worked out only when asked for, not on every keystroke.
@@ -750,6 +758,25 @@ private fun PostingExtraField(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next),
         modifier = Modifier.fillMaxWidth(),
     )
+}
+
+/** "Goes in 2026.journal": where the new transaction will be written; tap to change it for this one. */
+@Composable
+private fun GoesIn(to: AddTarget.Destination, choices: List<String>, onPick: (String) -> Unit) {
+    var open: Boolean by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+            Text(
+                "Goes in ${to.text}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (to.missing != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            )
+            Icon(Icons.Default.ArrowDropDown, contentDescription = "Choose another file")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            choices.forEach { c -> DropdownMenuItem(text = { Text(AddTarget.label(c)) }, onClick = { open = false; onPick(c) }) }
+        }
+    }
 }
 
 /** An amount box's value: [value] while it's what's typed in it, else [amount] with the cursor at its end. */

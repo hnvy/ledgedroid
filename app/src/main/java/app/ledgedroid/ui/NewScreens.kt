@@ -570,8 +570,8 @@ fun IncludedFilesSection(folder: String?, writable: Boolean, included: List<Stri
         }
         Text(
             if (name != null && !writable) "Only read so far: choose the folder again to let Ledgedroid change the transactions in these files too."
-            else "Transactions in included files can be edited, deleted and marked like any other. New ones go in the main journal, and " +
-                    "renaming accounts or payees only changes the main journal.",
+            else "Transactions in included files can be edited, deleted and marked like any other. New ones go where Settings › Adding " +
+                    "transactions says, and renaming or recategorising only changes the main journal.",
             style = MaterialTheme.typography.bodySmall,
             color = if (name != null && !writable) MaterialTheme.colorScheme.error else lc.mutedInk,
         )

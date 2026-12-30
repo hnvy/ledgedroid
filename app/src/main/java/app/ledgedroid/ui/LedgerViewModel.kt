@@ -1,5 +1,6 @@
 package app.ledgedroid.ui
 
+import app.ledgedroid.core.AddTarget
 import app.ledgedroid.core.RecordedIncludes
 import app.ledgedroid.core.IncludeContext
 import app.ledgedroid.core.TransactionPage
@@ -1042,6 +1043,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     private fun openForm(screen: Screen) {
         _saveState.value = SaveState.Idle
         _addedInSession.value = 0
+        _addTargetOnce.value = null
         backupRun = null
         _screens.update { s -> s.filterNot { it is Screen.Add || it is Screen.QuickAdd } + screen }
     }
@@ -1126,6 +1128,30 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         openForm(if (_quickAddDefault.value) Screen.QuickAdd(prefill = prefill) else Screen.Add())
     }
 
+    /**
+     * Where new transactions go (see [AddTarget]): the main journal unless set, an included file, or the date's.
+     * Remembered for each journal, as the files are its own.
+     */
+    private val _addTarget = MutableStateFlow(AddTarget.MAIN)
+    val addTarget: StateFlow<String> = _addTarget.asStateFlow()
+
+    private fun readAddTarget(): String =
+        (source as? Source.File)?.let { prefs.getString(KEY_ADD_TARGET + it.uri, null) } ?: AddTarget.MAIN
+
+    fun setAddTarget(choice: String) {
+        val file = source as? Source.File ?: return
+        _addTarget.value = choice
+        prefs.edit().apply { if (choice.isBlank()) remove(KEY_ADD_TARGET + file.uri) else putString(KEY_ADD_TARGET + file.uri, choice) }.apply()
+    }
+
+    /** Where the ones added in the form that's open go, if that was changed there; null to go by the setting. */
+    private val _addTargetOnce = MutableStateFlow<String?>(null)
+    val addTargetOnce: StateFlow<String?> = _addTargetOnce.asStateFlow()
+
+    fun setAddTargetOnce(choice: String) {
+        _addTargetOnce.value = choice
+    }
+
     /** The calculator row above the keyboard while typing an amount (Settings › Adding transactions). Off unless turned on. */
     private val _calculatorRow = MutableStateFlow(prefs.getBoolean(KEY_CALCULATOR_ROW, false))
     val calculatorRow: StateFlow<Boolean> = _calculatorRow.asStateFlow()
@@ -1203,13 +1229,15 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         val editing = (_screens.value.lastOrNull { it is Screen.Add } as? Screen.Add)?.editing
         val next = another && editing == null
         val layout = _amountLayout.value
+        // Where a new one goes: as chosen in this form, else in Settings.
+        val to: AddTarget.Destination = AddTarget.resolve(_addTargetOnce.value ?: readAddTarget(), draft.date, loaded.journal.includedFiles)
         _saveState.value = SaveState.Saving
         viewModelScope.launch {
             val timings = Timings(if (editing == null) "Adding" else "Saving changes")
             val what = draft.description.ifEmpty { "the transaction" }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    if (editing == null) appendTransaction(src, draft, styles, layout, timings, "added $what")
+                    if (editing == null) appendTransaction(src, to.file, draft, styles, layout, timings, "added $what")
                     else changeAt(src, editing, "changes to $what", timings) { text, within ->
                         Entry.replace(text, editing, draft, styles, layout = layout, verify = !light(LightPart.SKIP_READ_BACK), within = within)
                     }
@@ -1226,16 +1254,21 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
                     _formRevision.update { it + 1 }
                     _addedInSession.update { it + 1 }
                     _suggestions.update { it?.including(draft) }
-                    pendingText = src to text
+                    // The main journal's latest text: this one, or if this went in an included file, what it was
+                    // (it's read again with its includes when the form closes).
+                    val main: String? = if (to.file == null) text else pendingText?.second ?: lastRead?.second
+                    if (main != null) pendingText = src to main
                 } else {
                     _screens.update { s -> s.filterNot { it is Screen.Add || it is Screen.QuickAdd } }
-                    applyWritten(src, text, included = editing?.file != null)
+                    applyWritten(src, text, included = if (editing != null) editing.file != null else to.file != null)
                 }
                 Log.i(TAG, timings.toString())
                 changed(
                     src, w.undo,
                     when {
                         editing != null -> "Saved changes to $what"
+                        // Says where when it's not simply the main journal.
+                        to.file != null || to.missing != null -> "Added $what on ${draft.date} to ${to.text}"
                         else -> "Added $what on ${draft.date}"
                     } + if (showTimings) " (${timings.totalMs} ms)" else "",
                 )
@@ -1472,11 +1505,13 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
      * again. Parsing happens in the background; the report updates when it's done.
      */
     private fun applyWritten(src: Source, written: String, included: Boolean = false) {
+        // Added to the main journal earlier in this form, and not read again yet: newer than what was last read.
+        val pending: String? = pendingText?.takeIf { it.first == src }?.second
         pendingText = null
         if (src != source) return
         val name = (lastRead?.first) ?: return load(src, quiet = true)
         // A change to an included file leaves the main one as it was; its includes are read again with it.
-        val text: String = if (included) lastRead?.second ?: written else written
+        val text: String = if (included) pending ?: lastRead?.second ?: written else written
         lastRead = name to text
         // Lightweight mode: the journal isn't read again by itself (↻ does it), and the screens say what's
         // waiting. Changing a transaction goes by the text it was read from ([readFrom]), so one that has moved
@@ -1514,15 +1549,23 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         change: (String, IncludeContext?) -> String,
     ): Written {
         val file: String = at.file ?: return rewrite(src, what, timings) { change(it, null) }
+        val (target, within) = includedFile(src, file, "Nothing was changed.")
+        val w = rewrite(target, what, timings) { change(it, within) }
+        return Written(w.text, UndoRecord(what, w.undo.before, w.undo.after, target = target.uri.toString()))
+    }
+
+    /** The included [file] to write to (backed up where the journal is), and where it's read. */
+    private fun includedFile(src: Source, file: String, nothing: String): Pair<Source.File, IncludeContext> {
         val main: Uri = (src as? Source.File)?.uri ?: throw EntryException(NO_JOURNAL)
         val read = readFrom
         val includes: RecordedIncludes? = read?.includes
         val uri: Uri? = read?.folder?.uriOf(file)
-        if (read == null || includes == null || uri == null) throw EntryException("$file isn't open any more. Reload and try again. Nothing was changed.")
+        if (read == null || includes == null || uri == null) throw EntryException("$file isn't open any more. Reload and try again. $nothing")
+        if (!IncludeFolder.canWrite(getApplication())) {
+            throw EntryException("Ledgedroid can only read $file's folder: choose the folder again in Settings › Files & backups. $nothing")
+        }
         backups.shareFolder(main, uri)
-        val within = IncludeContext(read.main, file, includes)
-        val w = rewrite(Source.File(uri, persisted = true), what, timings) { change(it, within) }
-        return Written(w.text, UndoRecord(what, w.undo.before, w.undo.after, target = uri.toString()))
+        return Source.File(uri, persisted = true) to IncludeContext(read.main, file, includes)
     }
 
     /**
@@ -1909,12 +1952,13 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Add the transaction to the end of the journal file, after checking it reads back as entered.
+     * Add the transaction to the end of the journal file, or of the included [file], after checking it reads back as entered.
      * Only the new lines are written, so the rest of the file stays byte for byte as it was. Returns
      * the journal text as written.
      */
     private fun appendTransaction(
         src: Source,
+        file: String?,
         draft: TransactionDraft,
         styles: Styles,
         layout: AmountLayout,
@@ -1925,19 +1969,21 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
             Source.None -> throw EntryException(NO_JOURNAL)
 
             is Source.File -> {
-                val store = UriStore(getApplication<Application>().contentResolver, src.uri)
+                val included: Pair<Source.File, IncludeContext>? = file?.let { includedFile(src, it, "Nothing was added.") }
+                val target: Source.File = included?.first ?: src
+                val store = UriStore(getApplication<Application>().contentResolver, target.uri)
                 val before = readBytes(store)
                 val existing = before.toString(Charsets.UTF_8)
                 timings.step("read")
-                val added = Entry.addition(existing, draft, styles, layout = layout, verify = !light(LightPart.SKIP_READ_BACK))
+                val added = Entry.addition(existing, draft, styles, layout = layout, verify = !light(LightPart.SKIP_READ_BACK), within = included?.second)
                 timings.step("check")
-                backUpBeforeChange(src, before, timings)
+                backUpBeforeChange(target, before, timings)
                 val addedBytes = added.toByteArray(Charsets.UTF_8)
-                SafeWrite.append(store, before, addedBytes) { backups.saveRecovery(src.uri, it) }
+                SafeWrite.append(store, before, addedBytes) { backups.saveRecovery(target.uri, it) }
                 timings.step("write")
                 val after = before + addedBytes
-                backupRun = BackupRun(src.uri, after)
-                return Written(existing + added, UndoRecord(what, before, after))
+                backupRun = BackupRun(target.uri, after)
+                return Written(existing + added, UndoRecord(what, before, after, target = if (included != null) target.uri.toString() else null))
             }
         }
     }
@@ -2334,6 +2380,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         // After each read of the journal (opening, ↻, coming back, a change made here).
         viewModelScope.launch {
             _load.collect {
+                if (it is LoadState.Loaded) _addTarget.value = readAddTarget() // this journal's
                 if (it is LoadState.Loaded) checkSyncConflicts()
                 else if (it !is LoadState.Loading) {
                     _syncConflicts.value = emptyList()
@@ -2451,6 +2498,7 @@ class LedgerViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_NOT_SUGGESTED = "accountsNotSuggested"
         private const val KEY_SYNC_CONFLICTS = "warnSyncConflicts"
         private const val KEY_CALCULATOR_ROW = "calculatorRow"
+        private const val KEY_ADD_TARGET = "newTransactionsGoIn:"
         private const val KEY_QUICK_ADD_SIGN = "quickAddSignButton"
         private const val KEY_ADD_FROM_ACCOUNT = "addFromAccountPages"
         private const val KEY_PREFILL_SLOT = "addFromAccountSlot"

@@ -1,5 +1,6 @@
 package app.ledgedroid.ui
 
+import app.ledgedroid.core.AddTarget
 import app.ledgedroid.core.AmountKeys
 import app.ledgedroid.core.Transaction
 import app.ledgedroid.core.Journal
@@ -123,6 +124,8 @@ fun QuickAddScreen(
     /** At an amount prompt: the calculator row above the keyboard, and ± to turn the amount's sign round. */
     calculatorRow: Boolean = false,
     signButton: Boolean = false,
+    /** Where a transaction of a date goes, to say before adding it; null when it's simply the main journal. */
+    destinationFor: (LocalDate) -> AddTarget.Destination? = { null },
     sharedText: String? = null,
     onSave: (TransactionDraft, Boolean) -> Unit,
     onToForm: (TransactionDraft) -> Unit,
@@ -361,6 +364,16 @@ fun QuickAddScreen(
                     }
                 }
                 if (state.step == QuickStep.Confirm) {
+                    destinationFor(state.draft.date)?.let { to ->
+                        item {
+                            Text(
+                                "Goes in ${to.text}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (to.missing != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
+                    }
                     duplicate?.let { d ->
                         item {
                             Text(

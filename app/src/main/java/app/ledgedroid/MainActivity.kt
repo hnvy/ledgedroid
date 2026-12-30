@@ -1,5 +1,6 @@
 package app.ledgedroid
 
+import app.ledgedroid.core.AddTarget
 import app.ledgedroid.ui.LedgerNavigationBar
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -185,6 +186,8 @@ fun LedgerApp(vm: LedgerViewModel) {
     val alertSettings by vm.alertSettings.collectAsStateWithLifecycle()
     val includeFolder by vm.includeFolder.collectAsStateWithLifecycle()
     val includesWritable by vm.includesWritable.collectAsStateWithLifecycle()
+    val addTarget by vm.addTarget.collectAsStateWithLifecycle()
+    val addTargetOnce by vm.addTargetOnce.collectAsStateWithLifecycle()
     val sharePatterns by vm.sharePatterns.collectAsStateWithLifecycle()
     val pendingEdit by vm.pendingEdit.collectAsStateWithLifecycle()
     val entrySuggestions by vm.suggestions.collectAsStateWithLifecycle()
@@ -487,6 +490,8 @@ fun LedgerApp(vm: LedgerViewModel) {
                     onAlertSettings = setAlerts,
                     includeFolder = includeFolder,
                     includesWritable = includesWritable,
+                    addTarget = addTarget,
+                    onAddTarget = vm::setAddTarget,
                     onChooseIncludeFolder = { chooseIncludeFolder.launch(vm.journalUri()) },
                     onForgetIncludeFolder = { vm.setIncludeFolder(null) },
                     ui = backupUi,
@@ -552,6 +557,11 @@ fun LedgerApp(vm: LedgerViewModel) {
                         fuzzy = intelligentFuzzy && !lightIntelligent,
                         lightweight = lightForm,
                         calculatorRow = calculatorRow,
+                        // Only worth saying (and choosing) when the journal includes files.
+                        destination = if (journal?.includedFiles.isNullOrEmpty() && addTarget.isEmpty()) null
+                        else AddTarget.resolve(addTargetOnce ?: addTarget, draft.date, journal?.includedFiles.orEmpty()),
+                        destinations = listOf(AddTarget.MAIN) + (if (includesWritable) journal?.includedFiles.orEmpty() else emptyList()),
+                        onDestination = vm::setAddTargetOnce,
                         onSaveTemplate = vm::saveTemplate,
                         onClose = vm::back,
                     )
@@ -598,6 +608,9 @@ fun LedgerApp(vm: LedgerViewModel) {
                         enterTakesOnly = quickAddEnterTakesOnly,
                         calculatorRow = calculatorRow,
                         signButton = quickAddSign,
+                        destinationFor = { date ->
+                            if (addTarget.isEmpty()) null else AddTarget.resolve(addTarget, date, journal?.includedFiles.orEmpty())
+                        },
                         onSave = vm::saveQuick,
                         onToForm = vm::quickToForm,
                         onClose = vm::back,

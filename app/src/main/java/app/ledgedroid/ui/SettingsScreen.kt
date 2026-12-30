@@ -1,5 +1,6 @@
 package app.ledgedroid.ui
 
+import app.ledgedroid.core.AddTarget
 import app.ledgedroid.core.PrefillSlot
 import app.ledgedroid.core.nicknameProblem
 import androidx.compose.material3.AlertDialog
@@ -93,6 +94,9 @@ fun SettingsScreen(
     onQuickAdd: (Boolean) -> Unit,
     quickAddDefault: Boolean,
     onQuickAddDefault: (Boolean) -> Unit,
+    /** Where new transactions go: the main journal, an included file, or the date's (see AddTarget). */
+    addTarget: String = AddTarget.MAIN,
+    onAddTarget: (String) -> Unit = {},
     /** Whether the included files' folder is kept for writing too, to change their transactions. */
     includesWritable: Boolean = true,
     /** The calculator row above the keyboard for amounts, and quick add's ± button. */
@@ -283,6 +287,23 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                    }
+
+                    // A choice only once the journal includes files; or to change one made when it did.
+                    val includedFiles: List<String> = journal?.includedFiles.orEmpty()
+                    if (includedFiles.isNotEmpty() || addTarget.isNotBlank()) {
+                        Heading("Where they go")
+                        ChoiceRow(
+                            "New transactions go in",
+                            if (!includesWritable) "Ledgedroid can only read the included files' folder so far: choose it again in Settings › Files & backups to add to them."
+                            else if (AddTarget.isByDate(addTarget)) "The file for each one's date; if the journal doesn't include that file (yet), the main journal, and it says so."
+                            else if (addTarget.isNotBlank() && addTarget !in includedFiles) "The journal doesn't include $addTarget now, so they go in the main journal."
+                            else "The main journal, or a file it includes. By date picks the file from each one's date. The form can change it for one.",
+                            AddTarget.label(addTarget),
+                            (listOf(AddTarget.MAIN) + (if (includesWritable) AddTarget.byDate(includedFiles) + includedFiles else emptyList())).distinct()
+                                .map { AddTarget.label(it) to it },
+                            onAddTarget,
+                        )
                     }
 
                     Heading("Amounts")

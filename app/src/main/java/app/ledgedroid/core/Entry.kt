@@ -525,6 +525,8 @@ object Entry {
         layout: AmountLayout = AmountLayout.DEFAULT,
         /** Parse the result back to check it reads as entered (Lightweight mode skips this). */
         verify: Boolean = true,
+        /** Adding to an included file: where the file is read, to check the transaction there. */
+        within: IncludeContext? = null,
     ): String {
         check(draft, styles).firstProblem?.let { throw EntryException(it) }
         val nl = newlineOf(existing)
@@ -539,7 +541,10 @@ object Entry {
         val startLine = 1 + countNewlines(existing) + countNewlines(sb.toString())
         sb.append(render(draft, styles, nl, layout)).append(nl)
         val added = sb.toString()
-        if (verify) verify(existing + added, startLine, draft, styles, today, NOTHING_ADDED)
+        if (verify) {
+            val (readText, readLine) = placed(existing + added, startLine, within, NOTHING_ADDED)
+            verify(readText, readLine, draft, styles, today, NOTHING_ADDED)
+        }
         return added
     }
 
@@ -661,9 +666,9 @@ object Entry {
     }
 
     /** What to read to check a change: the file itself, or for an included one the journal around it, and the line in it. */
-    private fun placed(text: String, line: Int, within: IncludeContext?): Pair<String, Int> =
+    private fun placed(text: String, line: Int, within: IncludeContext?, nothing: String = NOTHING_CHANGED): Pair<String, Int> =
         if (within == null) text to line
-        else within.place(text, line) ?: throw EntryException("The file isn't read at that place in the journal any more. Reload and try again. $NOTHING_CHANGED")
+        else within.place(text, line) ?: throw EntryException("The file isn't read at that place in the journal any more. Reload and try again. $nothing")
 
     private fun checkUnchanged(existing: String, at: TransactionLocation): Lines {
         val lines = Lines(existing)
